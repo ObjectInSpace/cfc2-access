@@ -4,11 +4,9 @@ Screen reader accessibility mod for **Capcom Fighting Collection 2** (Steam
 appid 2400430). Speaks menu and gameplay state to NVDA, with braille and SAPI
 fallback via UniversalSpeech.
 
-Version 1.0 supports the collection's menus and all eight games: Capcom vs.
+Version 1.0.1 supports the collection's menus and all eight games: Capcom vs.
 SNK, Capcom vs. SNK 2, Capcom Fighting Evolution, Street Fighter Alpha 3,
-Project Justice, Plasma Sword, Power Stone and Power Stone 2. Full technical
-detail is in the source repository:
-https://github.com/ObjectInSpace/cfc2-access
+Project Justice, Plasma Sword, Power Stone and Power Stone 2.
 
 ## Install
 
@@ -19,8 +17,10 @@ https://github.com/ObjectInSpace/cfc2-access
 The four files are `dinput8.dll` (the mod itself), `UniversalSpeech.dll` (the
 speech layer), `nvdaControllerClient.dll` (NVDA), and `ZDSRAPI.dll` (ZDSR).
 Nothing else needs installing, and there is nothing to switch on: every
-feature below is active as soon as the game starts. The two UniversalSpeech
-licence files are included for reference and do not need copying.
+feature below is active as soon as the game starts. The licence files
+(`LICENSE.txt`, `THIRD_PARTY_NOTICES.md`, the two UniversalSpeech licence
+files and the `licenses` folder) are included for reference and do not need
+copying.
 
 If you installed an earlier version, any `cfc2_audio.on` or `cfc2_guitext.on`
 files left in the game folder are now ignored and can be deleted.
@@ -167,10 +167,14 @@ Both are spoken and saved to `cfc2_audio.ini`.
   the walk-around stage select. Arcade, Versus and Training, English and
   Japanese, checked in play.
 
-## Source
+## Licence
 
-Source, build script (`build.ps1`), and design docs are in the repository:
-https://github.com/ObjectInSpace/cfc2-access
+CFC2 Access is proprietary software. Your use of it is governed by the end
+user licence agreement in `LICENSE.txt`: it is licensed for your own use
+only, and may not be shared, uploaded, resold or modified. It comes with no
+warranty. The bundled UniversalSpeech, NVDA Controller Client and ZDSR
+libraries are under their own licences, listed with their authors in
+`THIRD_PARTY_NOTICES.md`.
 
-`.\build.ps1 -Deploy` builds and copies the mod into the game folder;
-`.\build.ps1 -Package 1.0` builds the release zip from a clean checkout.
+This is an unofficial fan mod. It is not made, endorsed or supported by
+Capcom.

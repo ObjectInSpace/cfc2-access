@@ -610,7 +610,16 @@ physical four-pack the user can reach by feel mid-match.
 - Toolchain: WinLibs MinGW-w64 GCC 16.1 (winget, user scope). Path in `build.ps1`.
 
 - `.\build.ps1` builds `build\dinput8.dll`; `.\build.ps1 -Deploy` also copies
-  the payload into the game dir.
+  the payload into the game dir. `.\build.ps1 -Package <version>` builds the
+  release zip from a clean, committed tree.
+
+- Licence (user, 2026-12-07): CFC2 Access is a paid mod sold through
+  Patreon. The repository is private and the source is not released.
+  `LICENSE` is its end user licence agreement; `THIRD_PARTY_NOTICES.md` and
+  `licenses/` carry the attributions, and the package ships them. Keep
+  `nvdaControllerClient.dll` (LGPL-2.1) an unmodified, separate DLL, and do
+  not add GPL or LGPL code to `dinput8.dll`. README.md is the player-facing
+  readme in the zip: no links to the private repository.
 
 - Log: **`CFC2Access.log`** in the game dir — truncated each run, so it always
   reflects the current run only. First thing to check.

@@ -100,6 +100,11 @@ if ($Package) {
     Copy-Item "$root\build\dinput8.dll" $stage
     foreach ($f in $payload) { Copy-Item "$root\libs\$f" $stage }
     Copy-Item "$root\README.md" $stage
+    # Licence and attribution: the mod's EULA plus every bundled or linked
+    # component's notice (MinHook and winpthreads are built into dinput8.dll).
+    Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
+    Copy-Item "$root\THIRD_PARTY_NOTICES.md" $stage
+    Copy-Item "$root\licenses" $stage -Recurse
     Set-Content -Path "$stage\VERSION.txt" -Value "CFC2 Access v$Package, commit $commit"
     Compress-Archive -Path $stage -DestinationPath $zip
     Remove-Item -Recurse -Force $stage
