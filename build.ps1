@@ -37,12 +37,12 @@ New-Item -ItemType Directory -Force -Path "$root\build" | Out-Null
     "$root\src\gui_markup.c" "$root\src\prompt_id.c" `
     "$root\src\move_list.c" `
     "$root\src\cvs1_select.c" "$root\src\cfj_select.c" "$root\src\z3u_select.c" "$root\src\mjus_select.c" "$root\src\mjus_frame.c" "$root\src\stg2_select.c" "$root\src\stg2_frame.c" "$root\src\pws1_select.c" "$root\src\pws1_frame.c" "$root\src\pws2_select.c" "$root\src\pws2_frame.c" "$root\src\pws_select_decode.c" "$root\src\pickup_cues.c" "$root\src\pickup_speech.c" "$root\src\mjus_text.c" "$root\src\mjus_story.c" "$root\src\cvs1_frame.c" "$root\src\cvs1_text.c" "$root\src\cfj_frame.c" "$root\src\z3u_frame.c" "$root\src\cfj_text.c" "$root\src\game_text.c" "$root\src\z3u_text.c" "$root\src\cvs2_select.c" "$root\src\cvs2_frame.c" "$root\src\cvs2_story.c" "$root\src\cvs2_text.c" `
-    "$root\src\text_channel.c" "$root\src\text_capture.c" "$root\src\audio.c" "$root\src\obscured.c" `
+    "$root\src\text_channel.c" "$root\src\text_capture.c" "$root\src\audio.c" "$root\src\packed_text.c" `
     "$root\src\selection_channel.c" "$root\src\game_selection.c" "$root\src\game_session.c" `
     "$root\src\match_audio.c" "$root\src\transition_channel.c" "$root\src\mod_text.c" `
     @minhookSrc `
     -I "$root\libs\minhook\include" -I "$root\libs\prism" `
-    -luser32 -lpsapi -lwinmm -s -static
+    -luser32 -lpsapi -lwinmm -lcabinet -s -static
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Write-Host "Built build\dinput8.dll"
 
@@ -53,12 +53,12 @@ Write-Host "Built build\dinput8.dll"
 $objdump = Join-Path (Split-Path $gcc) 'objdump.exe'
 $imports = & $objdump -p "$root\build\dinput8.dll" |
     Select-String 'DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
-$system = '^(kernel32|user32|winmm|psapi|advapi32|ole32|ntdll|api-ms-win-.*)\.dll$'
+$system = '^(kernel32|user32|winmm|psapi|cabinet|advapi32|ole32|ntdll|api-ms-win-.*)\.dll$'
 $foreign = @($imports | Where-Object { $_ -notmatch $system })
 if ($foreign.Count) { throw "dinput8.dll imports non-system DLL(s): $($foreign -join ', ')" }
 Write-Host "Imports OK: $($imports -join ', ')"
 
-# Picture-transcribed story text ships obscured (src/obscured.h), never as
+# Picture-transcribed story text ships compressed (src/packed_text.h), never as
 # readable strings: refuse a DLL in which any of these lines can be found as
 # UTF-8 or UTF-16 -- e.g. a generator that went back to plain literals.
 $dllBytes = [IO.File]::ReadAllBytes("$root\build\dinput8.dll")
@@ -70,7 +70,7 @@ $plain = @('That is what I want to know',              # Project Justice, Englis
 foreach ($p in $plain) {
     if ($dllUtf8.Contains($p) -or $dllWide.Contains($p)) { throw "dinput8.dll contains readable story text: '$p'" }
 }
-Write-Host "Story text obscured: OK"
+Write-Host "Story text compressed: OK"
 
 # ⛔ v0.5.0 was 900 KB, 546 KB of it zeros: each game text reader's buffers
 # sat inside a statically INITIALISED struct, and an initialised object is

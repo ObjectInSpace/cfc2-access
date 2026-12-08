@@ -39,7 +39,7 @@ void z3u_text_collect(const z3u_branch *b);
 int z3u_story_jp_find(const unsigned char *entry,
                       BOOL (*english)(unsigned line, unsigned char out[16], void *ctx),
                       void *ctx, const int fighters[2]);
-/* Row `idx`'s decoded Japanese text, or NULL (out of range, or the obscured
+/* Row `idx`'s unpacked Japanese text, or NULL (out of range, or the compressed
  * text failed to decode). */
 const wchar_t *z3u_story_jp_text(int idx);
 

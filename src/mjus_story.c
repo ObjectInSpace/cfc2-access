@@ -1,10 +1,10 @@
 /* See mjus_story.h. */
 #include "mjus_story.h"
 #include "mjus_story_text.h"
-#include "obscured.h"
+#include "packed_text.h"
 
-/* The transcribed text, decoded from its obscured blob on first use. */
-static obscured_slot g_text = OBSCURED_SLOT(mjus_story_blob, MJUS_STORY_BLOB);
+/* The transcribed text, unpacked from its compressed blob on first use. */
+static packed_slot g_text = PACKED_SLOT(mjus_story_blob, MJUS_STORY_BLOB);
 #include "text_channel.h"
 #include "speech.h"
 #include "log.h"
@@ -85,7 +85,7 @@ int mjus_narration_pages(int school, int pages[3])
 
 const wchar_t *mjus_narration_text(int page, BOOL japanese)
 {
-    const wchar_t *base = obscured_get(&g_text);
+    const wchar_t *base = packed_get(&g_text);
     if (!base || page < 0 || page >= MJUS_NARRATION_PAGES) return NULL;
     return base + (japanese ? mjus_narration_ja[page] : mjus_narration_en[page]);
 }
@@ -94,7 +94,7 @@ const wchar_t *mjus_story_lookup(int key, BOOL japanese)
 {
     const mjus_story_line *t = japanese ? mjus_story_ja : mjus_story_en;
     int lo = 0, hi = (japanese ? MJUS_STORY_JA_COUNT : MJUS_STORY_EN_COUNT) - 1;
-    const wchar_t *base = obscured_get(&g_text);
+    const wchar_t *base = packed_get(&g_text);
     if (!base || key < 0) return NULL;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;

@@ -4,8 +4,8 @@ $gcc = "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.
 New-Item -ItemType Directory -Force -Path "$root\build\test" | Out-Null
 # Alpha 3 text-record decoding against the print sites' own literals.
 & $gcc -O2 -Wall -Wextra -Werror -o "$root\build\test\test_z3u_text.exe" `
-    "$root\tools\test_z3u_text.c" "$root\src\z3u_text.c" "$root\src\obscured.c" "$root\src\game_text.c" "$root\src\text_channel.c" "$root\src\mod_text.c" `
-    "$root\src\text_capture.c" "$root\src\memsafe.c"
+    "$root\tools\test_z3u_text.c" "$root\src\z3u_text.c" "$root\src\packed_text.c" "$root\src\game_text.c" "$root\src\text_channel.c" "$root\src\mod_text.c" `
+    "$root\src\text_capture.c" "$root\src\memsafe.c" -lcabinet
 if ($LASTEXITCODE -ne 0) { throw 'Alpha 3 text test build failed' }
 Push-Location $root
 try {

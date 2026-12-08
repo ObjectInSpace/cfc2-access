@@ -112,13 +112,13 @@ static __attribute__((noinline)) BOOL guarded_bytes(unsigned char *dst, ULONGLON
  * generated table; numbering restarts per story, so the English pair is
  * what tells Chun-Li's first line from Bison's. */
 #include "z3u_story_jp.h"
-#include "obscured.h"
+#include "packed_text.h"
 
-static obscured_slot g_jp_text = OBSCURED_SLOT(z3u_story_jp_blob, Z3U_STORY_JP_BLOB);
+static packed_slot g_jp_text = PACKED_SLOT(z3u_story_jp_blob, Z3U_STORY_JP_BLOB);
 
 const wchar_t *z3u_story_jp_text(int idx)
 {
-    const wchar_t *base = obscured_get(&g_jp_text);
+    const wchar_t *base = packed_get(&g_jp_text);
     if (!base || idx < 0 || idx >= Z3U_STORY_JP_COUNT) return NULL;
     return base + z3u_story_jp[idx].text;
 }
