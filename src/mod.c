@@ -353,6 +353,7 @@ static DWORD WINAPI worker(LPVOID param)
             if (gt_ok) {
                 menu_speak_check_modal();
                 menu_speak_check_hint();
+                if (mc_ok) menu_speak_check_title();
             }
 
             /* The message table resolves incrementally (it is built during

@@ -159,6 +159,11 @@ static char  g_prev_text[GT_TEXT_MAX];  /* previous setText, for arrivals      *
 static char  g_prose_text[GT_TEXT_MAX];
 static LONG  g_prose_move_seq;
 static LONG  g_prose_serial;
+/* The newest MARKED-UP arrival (strips, and prompts carrying an icon such as
+ * the title screen's "PRESS <ICON DECIDE> TO START"), for announcers that
+ * match a known message; the movement path never reads it. */
+static char  g_markup_text[GT_TEXT_MAX];
+static LONG  g_markup_serial;
 
 /* Stamped by gt_note_focus_move() from the cursor hook. Never read as a
  * timestamp -- only compared for equality/order. */
@@ -351,6 +356,9 @@ static void slots_note_text(const char *buf)
             memcpy(g_prose_text, buf, GT_TEXT_MAX);
             g_prose_move_seq = g_move_seq;
             g_prose_serial++;
+        } else {
+            memcpy(g_markup_text, buf, GT_TEXT_MAX);
+            g_markup_serial++;
         }
 
         InterlockedIncrement(&g_slot_seq);          /* even: write complete */
@@ -895,6 +903,32 @@ BOOL gt_newest_prose_if_new(char *out, int outlen)
     return TRUE;
 }
 
+/* The newest marked-up arrival, once (see g_markup_text). */
+static LONG g_markup_taken_serial;
+
+BOOL gt_newest_markup_if_new(char *out, int outlen)
+{
+    BOOL slot_ok_ = FALSE;
+    char text[GT_TEXT_MAX];
+    LONG serial = 0;
+
+    if (!out || outlen <= 0)
+        return FALSE;
+    out[0] = '\0';
+    if (!g_installed && !g_focus_test_mode)
+        return FALSE;
+    SLOT_READ({
+        memcpy(text, g_markup_text, GT_TEXT_MAX);
+        serial = g_markup_serial;
+    });
+    if (!slot_ok_ || serial == 0 || serial == g_markup_taken_serial)
+        return FALSE;
+    g_markup_taken_serial = serial;
+    text[GT_TEXT_MAX - 1] = '\0';
+    strncpy(out, text, (size_t)outlen - 1);
+    out[outlen - 1] = '\0';
+    return TRUE;
+}
 
 /* Does `s` begin with the decimal number `n` followed by '.'?
  *
@@ -2193,5 +2227,8 @@ void gt_test_reset(void)
     g_prose_move_seq = 0;
     g_prose_serial = 0;
     g_prose_taken_serial = 0;
+    g_markup_text[0] = 0;
+    g_markup_serial = 0;
+    g_markup_taken_serial = 0;
     g_move_seq = 0; g_move_notifications = 0;
 }

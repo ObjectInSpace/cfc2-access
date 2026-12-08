@@ -444,6 +444,11 @@ void gt_note_focus_move(void);
  * ⚠ Returns FALSE when nothing new has arrived -- the normal case per poll. */
 BOOL gt_newest_prose_if_new(char *out, int outlen);
 
+/* The same, for the newest MARKED-UP arrival (text carrying '<' tags: hint
+ * strips, and prompts with an icon such as the title screen's). Each arrival
+ * is handed out once. */
+BOOL gt_newest_markup_if_new(char *out, int outlen);
+
 BOOL gt_take_caption(char *out, int outlen);
 
 /* ⭐⭐ Dump each live text object's raw fields, looking for one that orders

@@ -670,6 +670,11 @@ void menu_speak_check_modal(void);
  * reading do not apply to it. */
 void menu_speak_check_hint(void);
 
+/* Announce the TITLE SCREEN's "PRESS <DECIDE> TO START" (messages 35/461),
+ * matched against the live table, once the table and button names are read.
+ * Text-driven like the two above: the title moves no cursor. */
+void menu_speak_check_title(void);
+
 /* Test seams for the modal path -- the only parts that can run offline, since
  * gmd_text_by_index() has no table in the test process. */
 

@@ -3444,6 +3444,69 @@ void menu_speak_check_hint(void)
     }
 }
 
+/* ⭐ THE TITLE SCREEN (user 2026-12-08: "I never hear anything for the title
+ * screen"). It shows MENU_PRESS_A or MENU_PRESS_A_PC, "PRESS <ICON DECIDE> TO
+ * START", set through setText wrapped in <FONT 2>...</FONT> (run-2026-09-09
+ * logs) and moving no cursor. Its markup kept it off the prose channel, so
+ * nothing ever spoke it. Matched by containing the live table's own message,
+ * so it works in every language. The title appears within seconds of launch,
+ * often before the table or the button names are read: it is held for up to a
+ * minute and spoken once they are. */
+#define TITLE_MSG_PRESS     35    /* MENU_PRESS_A */
+#define TITLE_MSG_PRESS_PC  461   /* MENU_PRESS_A_PC */
+#define TITLE_WAIT_MS       60000
+
+static BOOL title_matches(const char *live)
+{
+    static const int msgs[] = { TITLE_MSG_PRESS, TITLE_MSG_PRESS_PC };
+    char want[GT_CAPTION_MAX];
+    for (int i = 0; i < 2; ++i)
+        if (gmd_text_by_index(msgs[i], want, sizeof want) && want[0] &&
+            strstr(live, want))
+            return TRUE;
+    return FALSE;
+}
+
+void menu_speak_check_title(void)
+{
+    static char pending[GT_CAPTION_MAX];
+    static ULONGLONG pending_since;
+    char text[GT_CAPTION_MAX];
+    ULONGLONG now = GetTickCount64();
+
+    if (gt_newest_markup_if_new(text, (int)sizeof text) && text[0]) {
+        _snprintf(pending, sizeof pending, "%s", text);
+        pending[sizeof pending - 1] = 0;
+        pending_since = now;
+    }
+    if (!pending[0])
+        return;
+    if (now - pending_since > TITLE_WAIT_MS) {
+        if (gmd_text_ready() && title_matches(pending))
+            log_line("title: ⚠ not spoken: a button name was still unread after "
+                     "%d s (\"%s\")", TITLE_WAIT_MS / 1000, pending);
+        pending[0] = 0;
+        return;
+    }
+    if (!gmd_text_ready())
+        return;                      /* not readable yet: keep waiting */
+    if (!title_matches(pending)) {
+        pending[0] = 0;              /* some other strip: not ours */
+        return;
+    }
+    {
+        char spoken[GM_OUT_MAX], line[512];
+        gm_speak(pending, spoken, sizeof spoken);
+        if (strchr(spoken, '['))
+            return;                  /* a button name not read yet */
+        pending[0] = 0;
+        menu_speak_flatten_prompt(spoken, line, (int)sizeof line);
+        log_line("title: spoke \"%s\"", line);
+        if (line[0])
+            menu_speak_line(line);
+    }
+}
+
 /* ⛔⛔ THE ONE-POLL CAPTION DEFERRAL IS GONE. DO NOT BRING IT BACK.
  *
  * It held an unnamed movement for one poll so a caption arriving 0-1 ms late
