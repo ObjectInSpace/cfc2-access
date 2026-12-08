@@ -33,7 +33,7 @@ static void plant(int lang, BOOL drop_one)
         { "C_LK", "Light Kick" }, { "C_MK", "Medium Kick" }, { "C_HK", "Heavy Kick" },
         { "C_P", "Punch" }, { "C_K", "Kick" }, { "CANCEL", "Cancel" },
         { "DECIDE", "<SIZE 58><ICON DECIDE></SIZE>Confirm" },
-        { "C_START", "Start" }, { "BTN_START", "Start" },
+        { "KB_UP", "Up" }, { "KB_DOWN", "Down" }, { "KB_LEFT", "Left" }, { "KB_RIGHT", "Right" },
         { "C_SP", "<SIZE 58><ICON C_SP></SIZE>Special Move" },
         { "C_A", "<SIZE 58><ICON C_4T></SIZE>Charge <SIZE 58><ICON C_A></SIZE>Any Attack "
                  "<SIZE 58><ICON C_A1></SIZE>Attack 1 <SIZE 58><ICON C_A2></SIZE>Attack 2 "

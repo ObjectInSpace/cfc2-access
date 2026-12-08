@@ -78,8 +78,7 @@ typedef enum {
     MT_CHARGE,         /* "charge {0}": hold a direction */
     MT_SEQ,            /* "{0}, {1}": one step after another */
     MT_PLUS,           /* "{0} plus {1}": pressed together */
-    MT_LEFT_STICK, MT_RIGHT_STICK, MT_BOTH_STICKS, MT_DPAD, MT_ARROW_KEYS,
-    MT_SELECT_BUTTON,
+    MT_DPAD, MT_ARROW_KEYS,
     MT_COUNT
 } mt_id;
 

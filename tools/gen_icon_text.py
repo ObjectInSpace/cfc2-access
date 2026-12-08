@@ -11,8 +11,10 @@ mod reads it from the live message table instead of using its own English
 
 Only sources whose meaning matches the mod's own reading are listed; a game
 word that means something else (MENU_KBD_LEFT for "back") is not a
-translation of it. Motions, diagonals, keyboard keys and sticks have no game
-word and keep the mod's.
+translation of it. Motions and diagonals are spelled from the mod's direction
+words. Buttons and keys whose picture carries a label (START, BACK, LSB,
+Esc, Shift, ...) are spoken as printed: the picture sheet font_img_kbd in
+msg.arc is the same for every language, so that is what the screen shows.
 
 Every entry is checked in all 14 languages: it must yield a non-empty name.
 
@@ -44,8 +46,12 @@ SOURCES = [
     # The confirm button's own strip ("<ICON DECIDE>Confirm"), so the hint
     # strip's stutter rule still sees the icon and its action as one word.
     ("DECIDE", "HELP_BUTTON_1", "AFTER"),
-    ("C_START", "MENU_OP_PAD_START", "WHOLE"),
-    ("BTN_START", "MENU_OP_PAD_START", "WHOLE"),
+    # The arrow keys are drawn as bare arrows; the game's keyboard settings
+    # name the four directions.
+    ("KB_UP", "MENU_KBD_UP", "WHOLE"),
+    ("KB_DOWN", "MENU_KBD_DOWN", "WHOLE"),
+    ("KB_LEFT", "MENU_KBD_LEFT", "WHOLE"),
+    ("KB_RIGHT", "MENU_KBD_RIGHT", "WHOLE"),
     ("C_SP", "HELP_SPMOVE", "AFTER"),
     # Game legends, generic reading first (Cybots' "Any Attack" for C_A).
     ("C_A", "HELP_MOVES_CYBOTS", "AFTER"),

@@ -59,14 +59,14 @@ ATTACKS = {
 # UI affordances and hardware keys: what the player physically presses.
 UI = {
     "DECIDE": "Confirm", "CANCEL": "Cancel", "KEY_SUP": "",
-    "LSB": "left stick", "RSB": "right stick", "LSRS": "both sticks",
+    "LSB": "LSB", "RSB": "RSB", "LSRS": "LS/RS",
     "BTN_A": "A", "BTN_B": "B", "BTN_X": "X", "BTN_Y": "Y",
     "BTN_LB": "LB", "BTN_RB": "RB", "BTN_LT": "LT", "BTN_RT": "RT",
-    "BTN_START": "Start", "BTN_SELECT": "Select",
+    "BTN_START": "Start", "BTN_SELECT": "Back",
     "CFG_A": "A", "CFG_B": "B", "CFG_X": "X", "CFG_Y": "Y",
     "CFG_L": "L", "CFG_R": "R",
     "JCN_A": "A", "JCN_B": "B", "JCN_X": "X", "JCN_Y": "Y",
-    "JCN_L": "L", "JCN_R": "R", "JCN_LS": "left stick",
+    "JCN_L": "L", "JCN_R": "R", "JCN_LS": "LS",
 }
 
 _KB_NAMED = {

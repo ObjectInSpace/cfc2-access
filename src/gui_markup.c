@@ -36,6 +36,18 @@ static const struct icon_row ICONS[] = {
     { "BTN_LT", "LT" },
     { "BTN_RB", "RB" },
     { "BTN_RT", "RT" },
+    /* ⭐ PRINTED LABELS (2026-12-08). The picture sheet (font_img_kbd in
+     * msg.arc) is one sheet for every language and prints these in English:
+     * a sighted player sees START, BACK, LSB on the button whatever the
+     * language, so they are spoken as printed -- not a fallback. Key labels
+     * are written out in full where the key abbreviates (Esc, Ins, PU). */
+    { "BTN_START", "Start" },
+    { "C_START", "Start" },
+    { "BTN_SELECT", "Back" },
+    { "LSB", "LSB" },
+    { "RSB", "RSB" },
+    { "LSRS", "LS/RS" },
+    { "JCN_LS", "LS" },
     { "BTN_X", "X" },
     { "BTN_Y", "Y" },
     { "CFG_A", "A" },
@@ -59,25 +71,21 @@ static const struct icon_row ICONS[] = {
     { "JCN_Y", "Y" },
     { "KB_BACK", "Backspace" },
     { "KB_DELETE", "Delete" },
-    { "KB_DOWN", "Down Arrow" },
     { "KB_END", "End" },
     { "KB_ESCAPE", "Escape" },
     { "KB_HOME", "Home" },
     { "KB_INSERT", "Insert" },
     { "KB_LCONTROL", "Left Ctrl" },
-    { "KB_LEFT", "Left Arrow" },
     { "KB_LMENU", "Left Alt" },
     { "KB_LSHIFT", "Left Shift" },
     { "KB_NEXT", "Page Down" },
     { "KB_PRIOR", "Page Up" },
     { "KB_RCONTROL", "Right Ctrl" },
     { "KB_RETURN", "Enter" },
-    { "KB_RIGHT", "Right Arrow" },
     { "KB_RMENU", "Right Alt" },
     { "KB_RSHIFT", "Right Shift" },
     { "KB_SPACE", "Space" },
     { "KB_TAB", "Tab" },
-    { "KB_UP", "Up Arrow" },
     { "KEY_SUP", "" },
 };
 
@@ -254,9 +262,6 @@ int gm_icon_learn_legend(const char *s)
 /* Icons that are the mod's own words, in the player's language (mod_text). */
 static const struct { const char *token; mt_id id; } MOD_WORDS[] = {
     { "D_KEY", MT_DPAD }, { "KB_ARROWS", MT_ARROW_KEYS },
-    { "LSB", MT_LEFT_STICK }, { "JCN_LS", MT_LEFT_STICK },
-    { "RSB", MT_RIGHT_STICK }, { "LSRS", MT_BOTH_STICKS },
-    { "BTN_SELECT", MT_SELECT_BUTTON },
 };
 
 static const char *wide_to_tmp(const wchar_t *w, char *tmp, SIZE_T tmpsz)

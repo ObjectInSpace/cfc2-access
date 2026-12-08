@@ -20,8 +20,10 @@ static const icon_text_row ICON_TEXT_ROWS[] = {
     { "C_K", 2406, ICON_TEXT_WHOLE },  /* CMD_NAME_PWS1_FF_02: Kick */
     { "CANCEL", 16, ICON_TEXT_WHOLE },  /* SYSTEM_CANCEL: Cancel */
     { "DECIDE", 325, ICON_TEXT_AFTER },  /* HELP_BUTTON_1: Confirm */
-    { "C_START", 238, ICON_TEXT_WHOLE },  /* MENU_OP_PAD_START: Start */
-    { "BTN_START", 238, ICON_TEXT_WHOLE },  /* MENU_OP_PAD_START: Start */
+    { "KB_UP", 239, ICON_TEXT_WHOLE },  /* MENU_KBD_UP: Up */
+    { "KB_DOWN", 240, ICON_TEXT_WHOLE },  /* MENU_KBD_DOWN: Down */
+    { "KB_LEFT", 241, ICON_TEXT_WHOLE },  /* MENU_KBD_LEFT: Left */
+    { "KB_RIGHT", 242, ICON_TEXT_WHOLE },  /* MENU_KBD_RIGHT: Right */
     { "C_SP", 985, ICON_TEXT_AFTER },  /* HELP_SPMOVE: Special Move */
     { "C_A", 983, ICON_TEXT_AFTER },  /* HELP_MOVES_CYBOTS: Any Attack */
     { "C_A1", 983, ICON_TEXT_AFTER },  /* HELP_MOVES_CYBOTS: Attack 1 */
@@ -40,6 +42,6 @@ static const icon_text_row ICON_TEXT_ROWS[] = {
     { "C_M", 2796, ICON_TEXT_AFTER },  /* HELP_MOVES_STG2: Side Step */
 };
 
-#define ICON_TEXT_COUNT 28
+#define ICON_TEXT_COUNT 30
 
 #endif

@@ -34,7 +34,8 @@ static const char *const GAME_EN[][2] = {
     { "C_LP", "Light Punch" }, { "C_MP", "Medium Punch" }, { "C_HP", "Heavy Punch" },
     { "C_LK", "Light Kick" }, { "C_MK", "Medium Kick" }, { "C_HK", "Heavy Kick" },
     { "C_P", "Punch" }, { "C_K", "Kick" }, { "CANCEL", "Cancel" }, { "DECIDE", "Confirm" },
-    { "C_START", "Start" }, { "BTN_START", "Start" }, { "C_SP", "Special Move" },
+    { "KB_UP", "Up" }, { "KB_DOWN", "Down" }, { "KB_LEFT", "Left" }, { "KB_RIGHT", "Right" },
+    { "C_SP", "Special Move" },
     { "C_A", "Any Attack" }, { "C_A1", "Attack 1" }, { "C_A2", "Attack 2" },
     { "C_B", "Boost" }, { "C_W", "Weapon" }, { "C_P2", "Punch" }, { "C_K2", "Kick" },
     { "C_S2", "Special" }, { "C_P3", "Punch" }, { "C_K3", "Kick" }, { "C_J", "Jump" },
@@ -439,6 +440,11 @@ int main(void)
         /* A token the game does not name keeps the mod's word. */
         check("mod-named token unaffected", "<ICON C_236>", "down, down-forward, forward");
         check("charge holds the direction", "<ICON C_4T>", "charge back");
+        /* Printed labels: the picture sheet is the same in every language. */
+        check("select button reads as printed", "<ICON BTN_SELECT>", "Back");
+        check("stick reads as printed", "<ICON LSB>", "LSB");
+        check("key abbreviation written out", "<ICON KB_ESCAPE>", "Escape");
+        check("arrow key needs the game word", "<ICON KB_UP>", "[KB_UP]");
         check("not a motion: a zero", "<ICON C_206>", "[C_206]");
 
         /* The game's word in its own language. */
