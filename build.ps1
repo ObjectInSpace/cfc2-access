@@ -113,7 +113,7 @@ if ($Package) {
     New-Item -ItemType Directory -Path $stage | Out-Null
     foreach ($f in $payload) { Copy-Item $f $stage }
     Copy-Item "$root\README.md" $stage
-    # Licence and attribution: the mod's EULA plus every bundled or linked
+    # Licence and attribution: the mod's GPL plus every bundled or linked
     # component's notice (MinHook and winpthreads are built into dinput8.dll;
     # Prism's own notice and the licences of what it incorporates go in
     # licenses\Prism).

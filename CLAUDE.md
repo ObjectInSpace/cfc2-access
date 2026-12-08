@@ -614,8 +614,7 @@ physical four-pack the user can reach by feel mid-match.
   release zip from a clean, committed tree.
 
 - Licence (user, 2026-12-08): CFC2 Access is free, and the repository
-  ObjectInSpace/cfc2-access is public, history included (it was a paid
-  Patreon mod from 2026-12-07; the user dropped that over Capcom's EULA).
+  ObjectInSpace/cfc2-access is public, history included.
   Licensed GPL-3.0 (user, 2026-12-08: "GPLv3"; version 3 only, not "or
   later"). `LICENSE` is the GPL text; `THIRD_PARTY_NOTICES.md` and
   `licenses/` carry the attributions, and the package ships them with
