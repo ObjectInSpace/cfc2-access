@@ -29,7 +29,7 @@ $mh = Get-ChildItem "$root\libs\minhook\src" -Recurse -Filter *.c | ForEach-Obje
     "$root\src\gmd_find.c" "$root\src\prompt_id.c" "$root\src\rom_table.c" `
     "$root\src\log.c" "$root\src\speech.c" "$root\src\menu_cursor.c" `
     "$root\src\memsafe.c" `
-    @mh -I "$root\libs\minhook\include" -luser32
+    @mh -I "$root\libs\minhook\include" -I "$root\libs\prism" -luser32
 if ($LASTEXITCODE -ne 0) { throw "test build failed" }
 
 Push-Location $out

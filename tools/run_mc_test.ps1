@@ -32,7 +32,7 @@ $minhookSrc = @(
     "$root\src\rom_table.c" `
     "$root\src\gui_text.c" "$root\src\gui_markup.c" "$root\src\prompt_id.c" `
     @minhookSrc `
-    -I "$root\libs\minhook\include" `
+    -I "$root\libs\minhook\include" -I "$root\libs\prism" `
     -luser32
 if ($LASTEXITCODE -ne 0) { throw "test build failed" }
 

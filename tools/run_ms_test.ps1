@@ -23,7 +23,7 @@ $minhookSrc = @(
     "$root\src\gui_text.c" "$root\src\gui_markup.c" "$root\src\prompt_id.c" `
     "$root\src\text_channel.c" "$root\src\mod_text.c" `
     @minhookSrc `
-    -I "$root\libs\minhook\include" `
+    -I "$root\libs\minhook\include" -I "$root\libs\prism" `
     "$root\src\memsafe.c" -luser32
 if ($LASTEXITCODE -ne 0) { throw "test build failed" }
 Push-Location $out

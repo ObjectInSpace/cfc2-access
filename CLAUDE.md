@@ -56,7 +56,7 @@ the distinction between real captures and synthetic regression fixtures.
 
 Screen reader accessibility mod for **Capcom Fighting Collection 2** (Steam
 appid **2400430**). Goal: make the collection playable by a blind player —
-NVDA primary, with braille and SAPI fallback via UniversalSpeech.
+NVDA primary, with braille and a Windows voice fallback via Prism.
 
 ## ⭐⭐ THE TEXT READERS ARE CONSOLIDATED (2026-09-26)
 
@@ -616,9 +616,9 @@ physical four-pack the user can reach by feel mid-match.
 - Licence (user, 2026-12-07): CFC2 Access is a paid mod sold through
   Patreon. The repository is private and the source is not released.
   `LICENSE` is its end user licence agreement; `THIRD_PARTY_NOTICES.md` and
-  `licenses/` carry the attributions, and the package ships them. Keep
-  `nvdaControllerClient.dll` (LGPL-2.1) an unmodified, separate DLL, and do
-  not add GPL or LGPL code to `dinput8.dll`. README.md is the player-facing
+  `licenses/` carry the attributions, and the package ships them with
+  Prism's own notice and licences. Keep Prism (MPL-2.0) an unmodified,
+  separate DLL, and do not add GPL or LGPL code to `dinput8.dll`. README.md is the player-facing
   readme in the zip: no links to the private repository.
 
 - Log: **`CFC2Access.log`** in the game dir — truncated each run, so it always
@@ -636,8 +636,9 @@ physical four-pack the user can reach by feel mid-match.
   **Every read is guarded by `VirtualQuery`**: Enigma decommits its own
   unpacking scaffolding, so section headers describe memory that is gone.
 
-- `src/speech.c` — UniversalSpeech, loaded dynamically so a missing DLL
-  degrades instead of killing the process.
+- `src/speech.c` — Prism v0.18.4 (`libs/prism/SOURCE.md`), loaded
+  dynamically so a missing DLL degrades instead of killing the process. Its
+  shutdown runs under the loader lock and must not call into Prism.
 
 - `src/log.c` — timestamped logging.
 
@@ -1595,9 +1596,9 @@ that WRITES the state and read its offsets, rather than searching memory.
   startup** — poll for unpack first. Readiness test already in `mod.c`: sample
   4 KB and count distinct byte values; >240 = still packed, ~85–235 = real code.
 
-- Ship **`nvdaControllerClient.dll`** next to the exe. UniversalSpeech loads it
-  by that exact unsuffixed name and **silently falls back to SAPI5** without it.
-  A SAPI5 backend while NVDA is running is a bug, not a degraded-but-fine state.
+- Ship **`prism.dll`** next to the exe. Prism speaks to NVDA itself; a SAPI or
+  OneCore backend while NVDA is running is a bug, not a degraded-but-fine
+  state, and `speech.c` logs a warning for it.
 
 ## Data formats (parsed and verified — see memory `cfc2-arc-gmd-format`)
 

@@ -41,7 +41,7 @@ New-Item -ItemType Directory -Force -Path "$root\build" | Out-Null
     "$root\src\selection_channel.c" "$root\src\game_selection.c" "$root\src\game_session.c" `
     "$root\src\match_audio.c" "$root\src\transition_channel.c" "$root\src\mod_text.c" `
     @minhookSrc `
-    -I "$root\libs\minhook\include" `
+    -I "$root\libs\minhook\include" -I "$root\libs\prism" `
     -luser32 -lpsapi -lwinmm -s -static
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Write-Host "Built build\dinput8.dll"
@@ -68,21 +68,21 @@ $dataSize = [Convert]::ToInt64($dataLine.Matches[0].Groups[1].Value, 16)
 if ($dataSize -gt 128KB) { throw ".data is $([int]($dataSize / 1KB)) KB: a zero buffer is in an initialised static (see game_text.h)" }
 Write-Host "Initialised data OK: $([int]($dataSize / 1KB)) KB"
 
-# nvdaControllerClient.dll is REQUIRED for NVDA output: UniversalSpeech
-# loads it by that exact (unsuffixed) name and silently falls back to SAPI5
-# if it is absent. ZDSRAPI.dll likewise backs the ZDSR reader.
+# prism.dll is the speech library (libs\prism\SOURCE.md); speech.c loads it
+# from the game folder. It speaks to NVDA, JAWS, ZDSR and others itself, so no
+# screen reader client DLL ships beside it.
 # ⚠ Deploy and Package share this ONE list. Both earlier release zips were
 # packed by hand and each was missing something a player needed.
-$payload = @('UniversalSpeech.dll',
-             'nvdaControllerClient.dll',
-             'ZDSRAPI.dll',
-             'UniversalSpeech-LICENSE.txt',
-             'UniversalSpeech-LICENSE-notice.txt')
+$payload = @("$root\build\dinput8.dll", "$root\libs\prism\prism.dll")
 
 if ($Deploy) {
     if (-not (Test-Path $gameDir)) { throw "Game dir not found: $gameDir" }
-    Copy-Item "$root\build\dinput8.dll" $gameDir -Force
-    foreach ($name in $payload) { Copy-Item "$root\libs\$name" $gameDir -Force }
+    if (Get-Process CapcomFightingCollection2 -ErrorAction SilentlyContinue) {
+        throw "The game is running; close it before deploying"
+    }
+    # The pre-Prism speech DLLs are left in place: nothing in the mod loads
+    # them, but tools\*.py speak through nvdaControllerClient.dll there.
+    foreach ($f in $payload) { Copy-Item $f $gameDir -Force }
     Write-Host "Deployed to $gameDir"
 }
 
@@ -97,14 +97,18 @@ if ($Package) {
     if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
     if (Test-Path $zip) { Remove-Item -Force $zip }
     New-Item -ItemType Directory -Path $stage | Out-Null
-    Copy-Item "$root\build\dinput8.dll" $stage
-    foreach ($f in $payload) { Copy-Item "$root\libs\$f" $stage }
+    foreach ($f in $payload) { Copy-Item $f $stage }
     Copy-Item "$root\README.md" $stage
     # Licence and attribution: the mod's EULA plus every bundled or linked
-    # component's notice (MinHook and winpthreads are built into dinput8.dll).
+    # component's notice (MinHook and winpthreads are built into dinput8.dll;
+    # Prism's own notice and the licences of what it incorporates go in
+    # licenses\Prism).
     Copy-Item "$root\LICENSE" "$stage\LICENSE.txt"
     Copy-Item "$root\THIRD_PARTY_NOTICES.md" $stage
     Copy-Item "$root\licenses" $stage -Recurse
+    New-Item -ItemType Directory -Path "$stage\licenses\Prism" | Out-Null
+    Copy-Item "$root\libs\prism\NOTICE" "$stage\licenses\Prism\NOTICE.txt"
+    Copy-Item "$root\libs\prism\LICENSES" "$stage\licenses\Prism" -Recurse
     Set-Content -Path "$stage\VERSION.txt" -Value "CFC2 Access v$Package, commit $commit"
     Compress-Archive -Path $stage -DestinationPath $zip
     Remove-Item -Recurse -Force $stage

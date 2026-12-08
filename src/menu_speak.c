@@ -3853,7 +3853,7 @@ void menu_speak(const mc_move *m)
         if (worst >= 20.0 && total >= next_report) {
             next_report = total * 2.0;
             log_line("mcspeak: ⚠ the ANNOUNCEMENT itself is slow -- %ld call(s), "
-                     "worst %.1f ms, mean %.1f ms (build + text + speechSay). "
+                     "worst %.1f ms, mean %.1f ms (build + text + speech output). "
                      "This is time the user waits after the cursor moves.",
                      calls, worst, total / (double)calls);
         }

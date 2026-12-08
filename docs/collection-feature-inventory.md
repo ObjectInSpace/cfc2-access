@@ -9,7 +9,7 @@ are separate statuses. A compiled reader is not automatically a validated port.
 
 - F01 — Collection navigation and speech output. Existing `menu_speak`,
   `menu_cursor`, `gui_text`, `move_list`, GMD/prompt/roster/soundtrack readers,
-  NVDA/braille/SAPI through UniversalSpeech, and keyboard focus handling.
+  NVDA/braille/Windows voice through Prism, and keyboard focus handling.
   Shared across games already; audit per-game content and P3/P4 settings,
   rather than duplicating the shell. Existing shell completion gaps remain.
 - F02 — Character highlight speech for active selection cursors, including

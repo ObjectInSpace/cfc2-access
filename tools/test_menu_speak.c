@@ -9,7 +9,7 @@
  * rather than a name that might not be.
  *
  * ⚠ menu_speak_build() is tested, NOT menu_speak(): the latter calls into
- * UniversalSpeech. The split is deliberate -- all the decisions live in
+ * Prism. The split is deliberate -- all the decisions live in
  * _build(), and the part that cannot run offline does no deciding.
  *
  * ⚠ gmd_text_by_index() returns FALSE here (no game, no table). That is itself
@@ -714,7 +714,7 @@ int main(void)
      * ⚠ Only the decision logic is testable offline -- gmd_text_by_index() has
      * no table in this process -- so the matcher takes a resolver and the
      * flattener is exposed directly. The speech itself is out of scope here for
-     * the same reason menu_speak() is: it calls into UniversalSpeech. */
+     * the same reason menu_speak() is: it calls into Prism. */
     {
         /* 20l: the corpus strings carry "\r\n" as LAYOUT. Spoken verbatim that
          * is a pause or a literal character depending on the reader, and the

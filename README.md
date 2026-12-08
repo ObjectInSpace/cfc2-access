@@ -1,36 +1,35 @@
 # CFC2 Access
 
 Screen reader accessibility mod for **Capcom Fighting Collection 2** (Steam
-appid 2400430). Speaks menu and gameplay state to NVDA, with braille and SAPI
-fallback via UniversalSpeech.
+appid 2400430). Speaks menu and gameplay state through your screen reader
+(NVDA, JAWS, ZDSR and others), with braille, or through a Windows voice when
+no screen reader is running.
 
-Version 1.0.1 supports the collection's menus and all eight games: Capcom vs.
+Version 1.1 supports the collection's menus and all eight games: Capcom vs.
 SNK, Capcom vs. SNK 2, Capcom Fighting Evolution, Street Fighter Alpha 3,
 Project Justice, Plasma Sword, Power Stone and Power Stone 2.
 
 ## Install
 
-1. Copy **all four DLLs** from this release into the game's install directory:
+1. Copy **both DLLs** from this release into the game's install directory:
    `Steam\steamapps\common\CAPCOM FIGHTING COLLECTION 2\`
 2. Launch the game via Steam as normal.
 
-The four files are `dinput8.dll` (the mod itself), `UniversalSpeech.dll` (the
-speech layer), `nvdaControllerClient.dll` (NVDA), and `ZDSRAPI.dll` (ZDSR).
-Nothing else needs installing, and there is nothing to switch on: every
-feature below is active as soon as the game starts. The licence files
-(`LICENSE.txt`, `THIRD_PARTY_NOTICES.md`, the two UniversalSpeech licence
-files and the `licenses` folder) are included for reference and do not need
-copying.
+The two files are `dinput8.dll` (the mod itself) and `prism.dll` (the speech
+library). Without `prism.dll` the mod is silent. Nothing else needs
+installing, and there is nothing to switch on: every feature below is active
+as soon as the game starts. The licence files (`LICENSE.txt`,
+`THIRD_PARTY_NOTICES.md` and the `licenses` folder) are included for
+reference and do not need copying.
 
-If you installed an earlier version, any `cfc2_audio.on` or `cfc2_guitext.on`
-files left in the game folder are now ignored and can be deleted.
+If you installed an earlier version, `UniversalSpeech.dll`,
+`nvdaControllerClient.dll`, `ZDSRAPI.dll` and the two UniversalSpeech licence
+files are no longer used and can be deleted from the game folder, as can any
+`cfc2_audio.on` or `cfc2_guitext.on` files.
 
-⚠ **Copy all of them, not just `dinput8.dll`.** UniversalSpeech loads
-`nvdaControllerClient.dll` by that exact name, and without it speech **silently
-falls back to SAPI5** while NVDA is running — you get a voice, so it sounds
-like it worked, but it ignores your configured voice, rate, punctuation level
-and braille display. The mod logs a warning when it detects this; see
-`CFC2Access.log` in the game directory if speech sounds wrong.
+If speech sounds wrong, see `CFC2Access.log` in the game directory: it names
+the speech output in use, and warns if a Windows voice is speaking while
+NVDA is running.
 
 ## In-match audio (CVS2, CVS1, Capcom Fighting Evolution, Street Fighter Alpha 3, Project Justice, Plasma Sword)
 
@@ -172,8 +171,8 @@ Both are spoken and saved to `cfc2_audio.ini`.
 CFC2 Access is proprietary software. Your use of it is governed by the end
 user licence agreement in `LICENSE.txt`: it is licensed for your own use
 only, and may not be shared, uploaded, resold or modified. It comes with no
-warranty. The bundled UniversalSpeech, NVDA Controller Client and ZDSR
-libraries are under their own licences, listed with their authors in
+warranty. The bundled Prism speech library and the code built into the mod
+are under their own licences, listed with their authors in
 `THIRD_PARTY_NOTICES.md`.
 
 This is an unofficial fan mod. It is not made, endorsed or supported by
