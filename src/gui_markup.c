@@ -2,8 +2,10 @@
 
 #include "gui_markup.h"
 #include "icon_text_table.h"
+#include "mod_text.h"
 
 #include <string.h>
+#include <wchar.h>
 #include <stdio.h>
 #include <ctype.h>
 
@@ -34,7 +36,6 @@ static const struct icon_row ICONS[] = {
     { "BTN_LT", "LT" },
     { "BTN_RB", "RB" },
     { "BTN_RT", "RT" },
-    { "BTN_SELECT", "Select" },
     { "BTN_X", "X" },
     { "BTN_Y", "Y" },
     { "CFG_A", "A" },
@@ -43,78 +44,19 @@ static const struct icon_row ICONS[] = {
     { "CFG_R", "R" },
     { "CFG_X", "X" },
     { "CFG_Y", "Y" },
-    { "C_2", "down" },
-    /* ⭐⭐ NUMPAD MOTION NOTATION, added 2026-09-11 for the in-game MOVE LIST.
-     *
-     * The move list draws its inputs as these tokens -- Hadoken is
-     * `<ICON C_236>+<ICON C_P>` -- and nine of them were UNKNOWN, so a blind
-     * player got the move NAME and nothing about how to perform it. That is the
-     * half of the screen that matters.
-     *
-     * ⚠ The digits are keypad directions (1=down-back ... 9=up-forward), the
-     * standard fighting-game notation, so the reading is mechanical rather than
-     * a guess: 236 is down, down-forward, forward.
-     *
-     * ⭐ Spoken as the MOTION a player performs, not as digits. "quarter circle
-     * forward" is what a move list or a human would say; "two three six" would
-     * be a transcription of the glyph rather than a reading of it. A sighted
-     * player sees an arc, not three numbers.
-     *
-     * ⚠ Not in the GMD: these tokens appear in ZERO corpus strings, so the
-     * corpus cannot confirm them. Numpad notation is unambiguous and
-     * universal in this genre, which is why it is safe to name mechanically --
-     * but it is derived from the notation, not measured from the game. */
-    { "C_3", "down-forward" },
-    { "C_28", "down then up" },
-    { "C_2T", "charge down" },
-    { "C_236", "quarter circle forward" },
-    { "C_214", "quarter circle back" },
-    { "C_623", "dragon punch" },
-    { "C_421", "reverse dragon punch" },
-    { "C_41236", "half circle forward" },
-    { "C_63214", "half circle back" },
-    { "C_4", "back" },
-    { "C_4T", "charge back" },
-    { "C_5", "neutral" },
-    { "C_6", "forward" },
-    { "C_8", "up" },
-    /* ⭐⭐ EIGHT MORE TOKENS THAT WERE REACHING THE USER UNTRANSLATED. Surveyed
-     * the live captures: 31 distinct C_* tokens appear in the move list's x=633
-     * column and these 8 had no entry, so a row spoke "During Jump [C_236]
-     * +punch" -- a literal bracketed token where the input belongs. That is the
-     * worst place to leak one, because the input IS what the player came for.
-     *
-     * Read as motions, per the convention above -- a sighted player sees an arc,
-     * not digits. Numpad directions: 1 down-back, 2 down, 3 down-forward,
-     * 4 back, 6 forward, 8 up, 9 up-forward. `T` = charge, as C_2T/C_4T show.
-     *
-     * ⚠ Derived from the notation, not measured from the corpus (these appear in
-     * ZERO GMD strings, like every C_* motion above), so the parity checker's
-     * corpus inputs cannot exercise them -- the LIVE cases in
-     * check_markup_parity.py are what pins them. */
-    { "C_1", "down-back" },
-    { "C_1T", "charge down-back" },
-    { "C_23", "down then down-forward" },
-    { "C_319", "down-forward, back, up-forward" },
-    { "C_412", "back, down-back, down" },
-    { "C_6248", "forward, down, down-back, up" },
-    /* ⚠ These two are read as the LITERAL SWEEP, not given a genre nickname.
-     * C_2141236 is 2-1-4-1-2-3-6 and C_2363214 is 2-3-6 then 3-2-1-4; neither
-     * has a settled common name, and inventing one ("double quarter circle")
-     * would be a claim about the input rather than a reading of it. A player can
-     * execute a described sweep; a wrong nickname sends them to training mode. */
-    { "C_2141236", "down, back, down, forward" },
-    { "C_2363214", "quarter circle forward then half circle back" },
-    { "C_EX", "super" },
-    { "D_KEY", "d-pad" },
+    /* ⭐ DIRECTIONS AND MOTIONS ARE SPELLED OUT (2026-12-08), not kept here.
+     * Every C_<digits>[T] token is numpad notation (1 down-back ... 9
+     * up-forward, T = charge), and gm_icon() reads it step by step in the
+     * player's language: C_236 is "down, down-forward, forward". Nine
+     * direction words cover every motion, where names ("quarter circle
+     * forward", "dragon punch") would each need translating and several have
+     * no accepted equivalent outside English. See spell_motion(). */    { "C_EX", "super" },
     { "JCN_A", "A" },
     { "JCN_B", "B" },
     { "JCN_L", "L" },
-    { "JCN_LS", "left stick" },
     { "JCN_R", "R" },
     { "JCN_X", "X" },
     { "JCN_Y", "Y" },
-    { "KB_ARROWS", "arrow keys" },
     { "KB_BACK", "Backspace" },
     { "KB_DELETE", "Delete" },
     { "KB_DOWN", "Down Arrow" },
@@ -137,9 +79,6 @@ static const struct icon_row ICONS[] = {
     { "KB_TAB", "Tab" },
     { "KB_UP", "Up Arrow" },
     { "KEY_SUP", "" },
-    { "LSB", "left stick" },
-    { "LSRS", "both sticks" },
-    { "RSB", "right stick" },
 };
 
 #define ICON_COUNT (sizeof(ICONS) / sizeof(ICONS[0]))
@@ -312,10 +251,73 @@ int gm_icon_learn_legend(const char *s)
     return taken;
 }
 
+/* Icons that are the mod's own words, in the player's language (mod_text). */
+static const struct { const char *token; mt_id id; } MOD_WORDS[] = {
+    { "D_KEY", MT_DPAD }, { "KB_ARROWS", MT_ARROW_KEYS },
+    { "LSB", MT_LEFT_STICK }, { "JCN_LS", MT_LEFT_STICK },
+    { "RSB", MT_RIGHT_STICK }, { "LSRS", MT_BOTH_STICKS },
+    { "BTN_SELECT", MT_SELECT_BUTTON },
+};
+
+static const char *wide_to_tmp(const wchar_t *w, char *tmp, SIZE_T tmpsz)
+{
+    if (!tmp || tmpsz < 2)
+        return NULL;
+    if (!WideCharToMultiByte(CP_UTF8, 0, w, -1, tmp, (int)tmpsz, NULL, NULL))
+        return NULL;            /* too long: heard as [TOKEN], not cut */
+    return tmp;
+}
+
+/* C_<digits 1-9>[T]: numpad notation spelled as directions, each step one
+ * word, joined with the language's list separator; T holds it as a charge.
+ * Returns NULL if `token` is not of that shape. */
+static const char *spell_motion(const char *token, char *tmp, SIZE_T tmpsz)
+{
+    const char *d = token + 2;
+    wchar_t acc[192], next[192];
+    int steps = 0;
+    BOOL charge = FALSE;
+
+    if (strncmp(token, "C_", 2) != 0 || *d < '1' || *d > '9')
+        return NULL;
+    acc[0] = 0;
+    for (; *d; d++) {
+        if (*d >= '1' && *d <= '9') {
+            const wchar_t *word = mt((mt_id)(MT_DIR_1 + (*d - '1')));
+            if (steps++ == 0)
+                _snwprintf(acc, 192, L"%ls", word);
+            else {
+                mt_fmt(next, 192, MT_SEQ, acc, word, NULL);
+                wcscpy(acc, next);
+            }
+            acc[191] = 0;
+        } else if (*d == 'T' && d[1] == '\0') {
+            charge = TRUE;
+        } else {
+            return NULL;
+        }
+    }
+    if (charge) {
+        mt_fmt(next, 192, MT_CHARGE, acc, NULL, NULL);
+        wcscpy(acc, next);
+    }
+    return wide_to_tmp(acc, tmp, tmpsz);
+}
+
 const char *gm_icon(const char *token, char *tmp, SIZE_T tmpsz)
 {
     if (!token || !*token)
         return NULL;
+
+    /* A motion is always spelled out, ahead of any legend: the Cybots legend
+     * calls C_4T just "Charge", which drops the direction. */
+    {
+        const char *m = spell_motion(token, tmp, tmpsz);
+        if (m)
+            return m;
+        if (strncmp(token, "C_", 2) == 0 && token[2] >= '1' && token[2] <= '9')
+            return NULL;        /* a motion that could not be spelled */
+    }
 
     /* ⭐ The screen's own legend WINS over the generic table. It is the game's
      * word for this token in THIS game; the table's is a fallback for screens
@@ -331,6 +333,10 @@ const char *gm_icon(const char *token, char *tmp, SIZE_T tmpsz)
         if (row >= 0)
             return g_game_say[row][0] ? g_game_say[row] : NULL;
     }
+
+    for (SIZE_T i = 0; i < sizeof MOD_WORDS / sizeof MOD_WORDS[0]; i++)
+        if (strcmp(MOD_WORDS[i].token, token) == 0)
+            return wide_to_tmp(mt(MOD_WORDS[i].id), tmp, tmpsz);
 
     for (SIZE_T i = 0; i < ICON_COUNT; i++) {
         if (strcmp(ICONS[i].token, token) == 0)
@@ -412,7 +418,7 @@ static BOOL tag_is_layout(const char *name, SIZE_T n)
 /* One parsed piece of the input: an icon, or a run of prose. */
 struct piece {
     const char *icon;       /* spoken icon name, or NULL for prose  */
-    char        icon_tmp[32];
+    char        icon_tmp[192];   /* a spelled-out motion runs long */
     const char *text;       /* prose start (not NUL-terminated)     */
     SIZE_T      text_len;
 };
@@ -690,9 +696,11 @@ SIZE_T gm_speak(const char *in, char *out, SIZE_T outsz)
                 /* ⛔ "/" = either-of, "+" = chord. NOT a pair boundary. */
                 if (tl == 1 && (t[0] == '/' || t[0] == '+') &&
                     i + 2 < n && pieces[i + 2].icon) {
-                    SIZE_T bl = strlen(buttons);
-                    _snprintf(buttons + bl, sizeof(buttons) - bl - 1, " %s %s",
-                              t[0] == '/' ? "or" : "plus", pieces[i + 2].icon);
+                    /* In the player's language: "{0} or {1}", "{0} plus {1}". */
+                    char joined[sizeof(buttons)];
+                    mt_fmt8(joined, sizeof joined, t[0] == '/' ? MT_OR : MT_PLUS,
+                            buttons, pieces[i + 2].icon, NULL);
+                    memcpy(buttons, joined, sizeof(buttons));
                     buttons[sizeof(buttons) - 1] = '\0';
                     button_count++;
                     i += 2;

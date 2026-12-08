@@ -70,6 +70,16 @@ typedef enum {
     /* A ticked / unticked entry in a multiple-choice list (Casual Match's
      * game list). Added 2026-11-24; not native-checked except English. */
     MT_SELECTED, MT_NOT_SELECTED,
+    /* Inputs spelled out as directions (gui_markup.c). Numpad order: the
+     * index is the digit minus one, so MT_DIR_1 + (d - 1). Added 2026-12-08;
+     * not native-checked except English. */
+    MT_DIR_1, MT_DIR_2, MT_DIR_3, MT_DIR_4, MT_DIR_5, MT_DIR_6, MT_DIR_7,
+    MT_DIR_8, MT_DIR_9,
+    MT_CHARGE,         /* "charge {0}": hold a direction */
+    MT_SEQ,            /* "{0}, {1}": one step after another */
+    MT_PLUS,           /* "{0} plus {1}": pressed together */
+    MT_LEFT_STICK, MT_RIGHT_STICK, MT_BOTH_STICKS, MT_DPAD, MT_ARROW_KEYS,
+    MT_SELECT_BUTTON,
     MT_COUNT
 } mt_id;
 

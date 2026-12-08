@@ -106,7 +106,7 @@ foreach ($s in $sabs) {
     Set-Content -NoNewline -Path $src -Value $mut
 
     $exe = "$out\sab_gm.exe"
-    & $gcc -O2 -w -o $exe "$root\tools\test_gui_markup.c" $src 2>&1 | Out-Null
+    & $gcc -O2 -w -o $exe "$root\tools\test_gui_markup.c" $src "$root\src\mod_text.c" 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) {
         Write-Host ("{0,-38} FAILS (good)  [build broke]" -f $s.n) -ForegroundColor Green
         Restore-Src
@@ -153,7 +153,7 @@ foreach ($s in $sabs) {
 }
 
 Restore-Src
-& $gcc -O2 -w -o "$out\sab_gm.exe" "$root\tools\test_gui_markup.c" $src 2>&1 | Out-Null
+& $gcc -O2 -w -o "$out\sab_gm.exe" "$root\tools\test_gui_markup.c" $src "$root\src\mod_text.c" 2>&1 | Out-Null
 & "$out\sab_gm.exe" | Out-Null
 $clean = $LASTEXITCODE
 Write-Host ""

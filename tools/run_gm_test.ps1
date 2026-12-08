@@ -14,7 +14,7 @@ $out = "$root\build\test"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 & $gcc -O2 -Wall -Wextra -Wclobbered -o "$out\test_gui_markup.exe" `
-    "$root\tools\test_gui_markup.c" "$root\src\gui_markup.c"
+    "$root\tools\test_gui_markup.c" "$root\src\gui_markup.c" "$root\src\mod_text.c"
 if ($LASTEXITCODE -ne 0) { throw "test build failed" }
 
 Push-Location $out

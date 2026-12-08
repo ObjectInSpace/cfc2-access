@@ -25,6 +25,7 @@
 
 #include "../src/gui_markup.h"
 #include "../src/icon_text_table.h"
+#include "../src/mod_text.h"
 
 /* The game's own English names for the tokens it names itself, as
  * src/icon_text.c reads them from the English table (the generator prints
@@ -155,13 +156,13 @@ int main(void)
      * transcription of the glyph. */
     check("move list: Hadoken input",
           "<SIZE 58><ICON C_236></SIZE>+<SIZE 58><ICON C_P></SIZE>",
-          "quarter circle forward plus Punch");
+          "down, down-forward, forward plus Punch");
     check("move list: Shoryuken input",
           "<SIZE 58><ICON C_623></SIZE>+<SIZE 58><ICON C_HP></SIZE>",
-          "dragon punch plus Heavy Punch");
+          "forward, down, down-forward plus Heavy Punch");
     check("move list: half circle",
           "<SIZE 58><ICON C_41236></SIZE>+<SIZE 58><ICON C_P></SIZE>",
-          "half circle forward plus Punch");
+          "back, down-back, down, down-forward, forward plus Punch");
     /* ⚠ A charge move: the notation distinguishes holding from tapping, and a
      * player who cannot see the glyph has no other way to know. */
     /* ⚠ The "; " is the parser's normal icon/text separator, not a defect --
@@ -436,12 +437,20 @@ int main(void)
         check("unread game name is heard", "<ICON C_LP>+<ICON DECIDE>",
               "[C_LP] plus [DECIDE]");
         /* A token the game does not name keeps the mod's word. */
-        check("mod-named token unaffected", "<ICON C_236>", "quarter circle forward");
+        check("mod-named token unaffected", "<ICON C_236>", "down, down-forward, forward");
+        check("charge holds the direction", "<ICON C_4T>", "charge back");
+        check("not a motion: a zero", "<ICON C_206>", "[C_206]");
 
         /* The game's word in its own language. */
         gm_icon_game_name_set("C_LP", "\xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
         check("game name in Japanese", "<ICON C_236>+<ICON C_LP>",
-              "quarter circle forward plus \xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
+              "down, down-forward, forward plus \xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
+        /* The whole input in Japanese: directions, separator and chord. */
+        mt_set_language("jpn");
+        check("motion in Japanese", "<SIZE 58><ICON C_236></SIZE>+<SIZE 58><ICON C_LP></SIZE>",
+              "\xe4\xb8\x8b\xe3\x80\x81\xe5\x89\x8d\xe4\xb8\x8b\xe3\x80\x81\xe5\x89\x8d"
+              "\xef\xbc\x8b\xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
+        mt_set_language("eng");
 
         /* ⭐ De-duplication keeps the PRINTED label. When the icon's name
          * and the label differ only in case, the label is the one on screen

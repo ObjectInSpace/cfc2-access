@@ -8,7 +8,7 @@ New-Item -ItemType Directory -Force -Path $out | Out-Null
 & python -X utf8 "$root\tools\gen_icon_text.py" --check
 if ($LASTEXITCODE -ne 0) { throw 'icon_text_table.h is stale' }
 & $gcc -O2 -Wall -Wextra -o "$out\test_icon_text.exe" `
-    "$root\tools\test_icon_text.c" "$root\src\icon_text.c" "$root\src\gui_markup.c" `
+    "$root\tools\test_icon_text.c" "$root\src\icon_text.c" "$root\src\gui_markup.c" "$root\src\mod_text.c" `
     "$root\src\gmd_find.c" "$root\src\memsafe.c" "$root\src\log.c"
 if ($LASTEXITCODE -ne 0) { throw 'icon text test build failed' }
 Push-Location $out

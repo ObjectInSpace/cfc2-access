@@ -148,7 +148,7 @@ def main():
     try:
         r = subprocess.run(
             [GCC, "-O2", "-w", "-o", drv_exe, drv_c,
-             os.path.join(ROOT, "src", "gui_markup.c"), "-I", os.path.join(ROOT, "src")],
+             os.path.join(ROOT, "src", "gui_markup.c"), os.path.join(ROOT, "src", "mod_text.c"), "-I", os.path.join(ROOT, "src")],
             capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit("driver build failed:\n" + r.stderr)

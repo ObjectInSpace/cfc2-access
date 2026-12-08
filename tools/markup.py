@@ -28,33 +28,23 @@ import re
 # Spoken as back/forward rather than left/right because that is how fighting
 # game inputs are actually described, and it stays correct after a side switch.
 DIRECTIONS = {
-    "C_1": "down-back", "C_2": "down", "C_3": "down-forward",
-    "C_4": "back", "C_5": "neutral", "C_6": "forward",
-    "C_7": "up-back", "C_8": "up", "C_9": "up-forward",
-    "C_4T": "charge back",
     "D_KEY": "d-pad", "KB_ARROWS": "arrow keys",
-
-    # ⛔⛔ THE ORACLE HAD NO MOTION TOKENS AT ALL -- not even C_236, which the C
-    # table has carried from the start. The parity checker never caught it
-    # because the CORPUS contains zero motion tokens (they are derived from the
-    # notation, not measured), so 239/239 agreed on inputs that never exercised
-    # them. The live move list is where they actually appear.
-    #
-    # ⚠ Two implementations agreeing proves only that they agree on the inputs
-    # tested. Keep this block and gui_markup.c's table in step BY HAND, and the
-    # live-string cases in check_markup_parity.py are what pins them.
-    "C_2T": "charge down", "C_1T": "charge down-back",
-    "C_28": "down then up",
-    "C_23": "down then down-forward",
-    "C_236": "quarter circle forward", "C_214": "quarter circle back",
-    "C_623": "dragon punch", "C_421": "reverse dragon punch",
-    "C_41236": "half circle forward", "C_63214": "half circle back",
-    "C_319": "down-forward, back, up-forward",
-    "C_412": "back, down-back, down",
-    "C_6248": "forward, down, down-back, up",
-    "C_2141236": "down, back, down, forward",
-    "C_2363214": "quarter circle forward then half circle back",
 }
+
+# Numpad notation, spelled step by step (2026-12-08): C_236 is "down,
+# down-forward, forward", C_4T "charge back". The same rule as spell_motion()
+# in src/gui_markup.c; nine words cover every motion.
+NUMPAD = {"1": "down-back", "2": "down", "3": "down-forward", "4": "back",
+          "5": "neutral", "6": "forward", "7": "up-back", "8": "up",
+          "9": "up-forward"}
+
+
+def spell_motion(token):
+    m = re.fullmatch(r"C_([1-9]+)(T?)", token)
+    if not m:
+        return None
+    spelled = ", ".join(NUMPAD[d] for d in m.group(1))
+    return "charge " + spelled if m.group(2) else spelled
 
 # Attack buttons whose meaning is stable across every game in the collection.
 # Game-specific ones (C_A, C_B, C_P2, C_K2 ...) come from the legends instead.
@@ -190,6 +180,10 @@ class Translator:
         and C_EX is a different super name in all nine games that use it.
         Without a game the generic reading is used.
         """
+        # A motion is always spelled: a legend's "Charge" drops the direction.
+        motion = spell_motion(token)
+        if motion is not None:
+            return motion
         if game and game in self.per_game:
             name = self.per_game[game].get(token)
             if name and token not in DIRECTIONS and token not in UI:
