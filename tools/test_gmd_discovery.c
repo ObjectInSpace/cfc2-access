@@ -106,12 +106,12 @@ int main(void)
     CHECK(resolve());
     CHECK(g_text_blob == table + 0x120000);
 
-    /* Change target language in the middle of a candidate search. */
+    /* Change target language between taking a candidate and walking it:
+     * the walk must follow the new language, not the one current at take. */
     gmd_text_invalidate();
     gmd_test_set_expected_language("eng");
     for (unsigned i = 0; i < 1000 && !g_discovery.candidate; ++i) poll_ready();
     CHECK(g_discovery.candidate == table);
-    CHECK(!poll_ready()); /* first hint is French */
     gmd_test_set_expected_language("fre");
     CHECK(resolve());
     CHECK(g_text_blob == table + 0x120000);
@@ -169,13 +169,12 @@ int main(void)
         g_discovery.remembered = (uintptr_t)table;
         g_scan.cursor = g_scan.minimum;       /* the scan starts over */
         g_scan.scanned = 0;
-        CHECK(!poll_ready());
-        /* Taken on the FIRST poll, before any scan step; the remaining polls
-         * are the language-offset walk (this fixture's English sits outside
-         * the hint list; the live game's 0xD0000 is fourth in it). */
-        CHECK(g_discovery.candidate == table && g_discovery.from_hint);
-        CHECK(g_scan.scanned == 0 || g_scan.cursor == g_scan.minimum);
+        /* Taken on the FIRST poll, before any scan step, and the whole
+         * language-offset walk fits that poll's 2-ms budget (this fixture's
+         * English sits outside the hint list, at the walk's 0x1b0000). */
         while (n < 400 && !poll_ready()) ++n;
+        CHECK(n == 0);
+        CHECK(g_scan.scanned == 0 && g_scan.cursor == g_scan.minimum);
         printf("remembered address resolved after %u more polls\n", n);
         CHECK(g_text_blob == table + 0x1b0000 && g_discovery.from_hint);
         /* A stale address (nothing valid there) never earns trust: the scan

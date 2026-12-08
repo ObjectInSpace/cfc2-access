@@ -1451,7 +1451,12 @@ BOOL gmd_text_ready(void)
     }
     int limit = NSTRING_HINTS + (want ? 64 : 0);
     SIZE_T selected = 0;
-    if (d->hint < limit) {
+    /* The offset walk runs as far as a 2-ms budget allows in one poll; one
+     * offset per poll cost up to NSTRING_HINTS + 64 worker ticks a candidate. */
+    LARGE_INTEGER walk_freq, walk_start, walk_now;
+    QueryPerformanceFrequency(&walk_freq);
+    QueryPerformanceCounter(&walk_start);
+    while (!selected && d->hint < limit) {
         SIZE_T delta = d->hint < NSTRING_HINTS ? g_strings_hints[d->hint] :
             (SIZE_T)(d->hint - NSTRING_HINTS + 1) * 0x10000;
         ++d->hint;
@@ -1460,8 +1465,11 @@ BOOL gmd_text_ready(void)
             if (!d->first_delta) d->first_delta = delta;
             if (want && strcmp(want, lang) == 0) selected = delta;
         }
-        if (!selected) return FALSE;
-    } else {
+        QueryPerformanceCounter(&walk_now);
+        if (!selected && walk_now.QuadPart - walk_start.QuadPart >= walk_freq.QuadPart / 500)
+            return FALSE;
+    }
+    if (!selected) {
         /* Preserve the existing unknown/missing-language fallback, but
          * revalidate its content: it may have changed between polls. */
         if (d->first_delta && discovery_blob_language(d->candidate + d->first_delta))
