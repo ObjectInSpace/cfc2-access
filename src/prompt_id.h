@@ -39,13 +39,20 @@
  * often enough to look correct in testing, wrong often enough to lie in use.
  * The lookup is by exact TEXT instead, which needs no such rule.
  *
- * ⭐ AMBIGUITY IS A RETURN VALUE. Measured over the corpus: 254 distinct prompt
- * texts, of which 6 map to more than one screen even after platform variants
- * (_XB/_PS/_NX_*) are collapsed. Those report PROMPT_ID_AMBIGUOUS so the mod
- * can stay silent rather than pick. See inconclusive-must-be-a-return-value.
+ * ⭐ AMBIGUITY IS A RETURN VALUE. Measured over the English corpus: 334
+ * distinct prompt texts, of which 6 map to more than one screen even after
+ * platform variants (_XB/_PS/_NX_*) are collapsed. Those report
+ * PROMPT_ID_AMBIGUOUS so the mod can stay silent rather than pick. See
+ * inconclusive-must-be-a-return-value. Ambiguity is decided at run time from
+ * the texts actually read, so it is correct in every language.
  *
- * SAFETY: pure string comparison over a caller-owned buffer. No allocation, no
- * game memory, no locks.
+ * ⭐ THE TEXT IS THE GAME'S, READ LIVE (2026-12-08). prompt_table.h ships only
+ * label names, GMD indices and platform-variant groups. The strings come from
+ * the resolved message table (gmd_find.h), in the language the game shows,
+ * and are re-read when that table changes.
+ *
+ * SAFETY: reads game memory only through gmd_text_by_index(). Worker thread
+ * only; no locks.
  */
 #ifndef CFC2_PROMPT_ID_H
 #define CFC2_PROMPT_ID_H
@@ -72,8 +79,15 @@ typedef struct {
  * strips.
  *
  * ⭐ Never guesses: an unmatched string returns PROMPT_ID_NONE, and a string
- * several screens share returns PROMPT_ID_AMBIGUOUS with label == NULL. */
+ * several screens share returns PROMPT_ID_AMBIGUOUS with label == NULL.
+ * Until the message table is found and every prompt row read, every string
+ * returns PROMPT_ID_NONE. */
 prompt_id prompt_identify(const char *captured);
+
+/* Read the next batch of prompt texts from the live message table. Call from
+ * the worker each poll; cheap once complete. Returns TRUE when every row of
+ * the current table has been read. */
+BOOL prompt_id_step(void);
 
 /* How many entries the table holds. Lets a caller log a POSITIVE count of what
  * was searched, so "no match" is distinguishable from "nothing to match

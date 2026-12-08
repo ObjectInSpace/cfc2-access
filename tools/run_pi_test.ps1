@@ -1,6 +1,6 @@
 # Build and run the prompt-identification self-test.
 #
-# Purely offline: string comparison against a generated table, no game launch.
+# Purely offline: a synthetic message table planted through the shipping seam.
 # Regenerate the table with tools/gen_prompt_table.py when the corpus changes.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
@@ -11,7 +11,8 @@ $out = "$root\build\test"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 
 & $gcc -O2 -Wall -Wextra -o "$out\test_prompt_id.exe" `
-    "$root\tools\test_prompt_id.c" "$root\src\prompt_id.c"
+    "$root\tools\test_prompt_id.c" "$root\src\prompt_id.c" `
+    "$root\src\gmd_find.c" "$root\src\memsafe.c" "$root\src\log.c"
 if ($LASTEXITCODE -ne 0) { throw "test build failed" }
 
 Push-Location $out

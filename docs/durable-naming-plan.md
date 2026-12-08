@@ -43,10 +43,9 @@ every observed session was English:
    so the live table cannot be IDENTIFIED, and therefore cannot be matched
    against the player's setting. The fallback logs "item names will be in the
    WRONG LANGUAGE" and serves the first blob it recognises.
-2. **`prompt_table.h` is generated from `menu_eng` alone**
-   (`tools/gen_prompt_table.py:89`), and `prompt_identify()` compares captured
-   text with `memcmp` after trimming (`src/prompt_id.c:20-37`). Exact bytes, so
-   every caption misses in the other 13 languages.
+2. **Resolved 2026-12-08:** `prompt_table.h` now holds only label names,
+   indices and platform-variant groups; `prompt_identify()` reads the texts
+   from the live table, so captions match in whichever language is shown.
 3. **`gui_text.c:1574` and `:1633` anchor on the literal `"Yes"`** to find the
    modal dialog's parent. In any non-English session the quit dialog loses its
    selection readout entirely.
@@ -145,51 +144,15 @@ One run pausing in BOTH arcade and training on the same game, with
 
 ---
 
-## 2. FOURTEEN LANGUAGES FOR THE PROMPT TABLE
+## 2. FOURTEEN LANGUAGES FOR THE PROMPT TABLE — DONE (2026-12-08)
 
-`msg.arc` ships 14 tables: `menu_jpn eng fre ita ger spa oth kor pol por rus
-chT chS ara`.
-
-### Two options, and the second is better
-**(a) Emit all 14 into `prompt_table.h`.** Simple, mechanical, ~14x the table.
-Still exact-text matching, still breaks if a table is missing.
-
-**(b) ⭐ Key captions by INDEX, not text.** `prompt_identify()` exists to answer
-"which LABEL produced this string?". If the live table is resolved, the mod can
-ask the *live* table directly rather than a baked English copy.
-
-⛔ **Blocker for (b), checked:** `gmd_find.h` exposes `gmd_text_by_index()` but
-**no reverse lookup** (text → index). Building one means indexing 4165 live
-strings on the worker thread — the exact cost `gen_prompt_table.py`'s header
-says it exists to avoid. So (b) needs a runtime index built once and cached,
-which is real work, not a flag.
-
-▶ **Recommendation: (a)**, because it is mechanical and testable offline.
-
-⚠ Its urgency is LOWER than the first version of this file claimed: the
-retracted measurement said it would fix 26 of 37 sessions, and the truth is
-that every observed session was English, so this fixes nothing that is
-currently broken. It is insurance for the moment the player changes language —
-which is exactly what the user asked for — not a live bug.
-
-⛔ **And it must come SECOND, after part 0 below.** A 14-language prompt table
-keyed on text is useless if the mod resolved the wrong blob to begin with:
-identification is upstream of selection, and selection is upstream of captions.
-
-### The check that must accompany it
-`check_markup_parity.py` proves the C markup speaker matches a Python oracle
-239/239. The equivalent here: for each of the 14 languages, every caption that
-resolves in English must resolve to the SAME LABEL in that language. A language
-where a caption maps to a different label is a collision that must be flagged
-`PROMPT_AMBIGUOUS`, not silently resolved.
-
-⚠ Ambiguity is per-language. "Choose a game version." collides in English; the
-German pair may not, or a German pair may collide where English does not.
-Generating 14 tables without re-running the collision analysis per language
-would ship a guess in 13 of them.
-
----
-
+Option (b) was taken: captions are keyed by INDEX. `prompt_table.h` lists the
+379 prompt labels (index and platform-variant group, no text), and
+`prompt_id_step()` reads those 379 strings from the live table on the worker,
+64 per poll, re-reading whenever `gmd_text_generation()` changes. The earlier
+blocker overstated the cost: only the prompt rows are read, not all 4165.
+Ambiguity is decided from the texts actually read, so a collision that exists
+only in one language is reported as ambiguous in that language.
 ## 3. RETIRING THE WEAKER METHODS — carefully, and NOT wholesale
 
 ### The census (from `src/menu_speak.c`)

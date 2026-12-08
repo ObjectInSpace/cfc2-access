@@ -82,6 +82,11 @@ BOOL gmd_text_by_index(int index, char *out, unsigned out_cap);
 /* How many messages the resolved table holds (4165 in every shipped locale). */
 int gmd_text_count(void);
 
+/* Changes whenever the resolved table is dropped or replaced (a language
+ * change, an invalidation, a test blob). A cache of strings read from the
+ * table is valid only while this is unchanged. */
+unsigned gmd_text_generation(void);
+
 /* Test-only seams: plant a synthetic blob so the index can be exercised
  * offline, against the SHIPPING lookup rather than a copy of it. */
 void gmd_test_set_blob(BYTE *blob, int count);

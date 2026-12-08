@@ -10,7 +10,13 @@
  * So the cases that carry weight here are:
  *   - an AMBIGUOUS text must report ambiguity, not pick a screen;
  *   - an unknown text must report NONE, not a near match;
- *   - a blank/short text must report NONE.
+ *   - a blank/short text must report NONE;
+ *   - nothing is identified before the message table is read, and a new
+ *     table (another language) replaces what was read from the old one.
+ *
+ * ⭐ The texts live in a synthetic message table planted through the shipping
+ * seam (tools/prompt_blob.h); the mod ships no prompt text. The English
+ * strings below are the game's, as captured live, and stay in the test.
  *
  * Build/run: tools\run_pi_test.ps1
  */
@@ -20,10 +26,7 @@
 #include <ctype.h>
 #include <windows.h>
 
-#include "../src/prompt_id.h"
-/* The generated table, so the test can assert properties OF THE TABLE and not
- * only of the lookup that reads it. */
-#include "../src/prompt_table.h"
+#include "prompt_blob.h"
 
 static int g_failed;
 static int g_checked;
@@ -48,10 +51,13 @@ static void expect(const char *what, const char *in,
     if (ok && want_label) {
         ok = (got.label != NULL) && strcmp(got.label, want_label) == 0;
     }
-    if (ok && want_result == PROMPT_ID_AMBIGUOUS) {
-        /* ⛔ Ambiguity must carry NO label: returning the representative would
-         * be exactly the confident wrong answer this exists to prevent. */
+    if (ok && want_result != PROMPT_ID_FOUND) {
+        /* ⛔ No label unless found: returning a representative for an
+         * ambiguous text would be the confident wrong answer this prevents. */
         ok = (got.label == NULL) && (got.index == -1);
+    }
+    if (ok && want_label) {
+        ok = got.index == pb_index(want_label);
     }
 
     if (ok) {
@@ -66,24 +72,54 @@ static void expect(const char *what, const char *in,
     }
 }
 
+static const pb_entry ENGLISH[] = {
+    { "HELP_GAME_TITLE",         "Choose the game you want to play." },
+    { "HELP_GAME_VERSION",       "Choose a game version." },
+    { "HELP_GAME_VERSION_ON",    "Choose a game version." },
+    { "HELP_PLAYER",             "Choose a player number." },
+    { "HELP_OFFLINE_PLAY",       "Play offline." },
+    { "HELP_ONLINE_PLAY",        "Play online using a network connection." },
+    { "HELP_EXIT",               "Exit the application." },
+    { "HB_LOBBY_CANCEL",         "<SIZE 58><ICON CANCEL></SIZE>Cancel Ready" },
+    { "HELP_BUTTON_LOBBY_READY", "<SIZE 58><ICON CANCEL></SIZE>Cancel Ready" },
+    { "HELP_OPTION",             "Change various in-game settings." },
+    { "HELP_OP_SYSTEM",          "Change various in-game settings." },
+    /* Platform variants of one strip: the base label must be named. The
+     * padded copy proves rows are compared trimmed. */
+    { "HELP_BUTTON_SEL_GAME_XB",    "<ICON DECIDE>Select" },
+    { "HELP_BUTTON_SEL_GAME_NX_EU", "  <ICON DECIDE>Select " },
+    { "HELP_BUTTON_SEL_GAME",       "<ICON DECIDE>Select" },
+    { "HELP_BUTTON_SPACE",       " " },
+};
+
+static const pb_entry FRENCH[] = {
+    { "HELP_OFFLINE_PLAY", "Jouer hors ligne." },
+};
+
 int main(void)
 {
     printf("prompt_id self-test\n");
     printf("-------------------\n");
-    printf("table holds %d entries\n\n", prompt_table_size());
+    printf("table holds %d labels\n\n", prompt_table_size());
 
-    /* ⭐ LIVENESS FIRST. An empty table would make every negative below pass
-     * vacuously -- "0 matched" and "nothing to match against" must not look
-     * alike (memory: probe-zero-checked-looks-like-zero-failed). */
+    /* ⭐ LIVENESS FIRST. An empty label list would make every negative below
+     * pass vacuously (memory: probe-zero-checked-looks-like-zero-failed). */
     g_checked++;
     if (prompt_table_size() < 100) {
-        printf("FAIL  table is implausibly small (%d) -- regenerate with "
+        printf("FAIL  label list is implausibly small (%d) -- regenerate with "
                "tools/gen_prompt_table.py\n", prompt_table_size());
         g_failed++;
     } else {
-        printf("ok    table is populated (%d entries)\n\n",
+        printf("ok    label list is populated (%d labels)\n\n",
                prompt_table_size());
     }
+
+    /* --- Before any table: nothing is identified. --- */
+    expect("no table yet: known text",
+           "Choose the game you want to play.", PROMPT_ID_NONE, NULL);
+
+    if (!pb_plant(ENGLISH, (int)(sizeof ENGLISH / sizeof ENGLISH[0])))
+        return 1;
 
     /* --- Positives: the real live capture, and the Select Game row set. --- */
 
@@ -92,8 +128,8 @@ int main(void)
            "Choose the game you want to play.",
            PROMPT_ID_FOUND, "HELP_GAME_TITLE");
 
-    /* Its two siblings on the SAME screen -- which is the evidence that these
-     * captions are per-ROW, not per-screen. */
+    /* Its siblings on the SAME screen -- the evidence that these captions are
+     * per-ROW, not per-screen. */
     expect("sibling row: game version",
            "Choose a game version.",
            /* ⛔ AMBIGUOUS: HELP_GAME_VERSION and HELP_GAME_VERSION_ON share
@@ -118,6 +154,10 @@ int main(void)
     expect("leading/trailing space ignored",
            "   Play offline.  ", PROMPT_ID_FOUND, "HELP_OFFLINE_PLAY");
 
+    /* Platform variants are one screen: not ambiguous, and the base named. */
+    expect("platform variants collapse",
+           "<ICON DECIDE>Select", PROMPT_ID_FOUND, "HELP_BUTTON_SEL_GAME");
+
     printf("\n");
 
     /* --- ⛔ THE DISCRIMINATING NEGATIVES. --- */
@@ -134,6 +174,10 @@ int main(void)
            "This string is not in the corpus at all.",
            PROMPT_ID_NONE, NULL);
 
+    /* A filler string sits at a non-prompt index: only prompt labels count. */
+    expect("non-prompt label's text",
+           "filler 0", PROMPT_ID_NONE, NULL);
+
     /* A NEAR miss must not match. Substring or fuzzy matching would turn every
      * partial capture into a confident wrong screen -- and the capture buffer
      * is only 256 bytes, so partial captures are real. */
@@ -145,48 +189,21 @@ int main(void)
            "Choose the game you want to play. And then some.",
            PROMPT_ID_NONE, NULL);
 
+    expect("near miss: interior space",
+           "Play  offline.", PROMPT_ID_NONE, NULL);
+
     expect("blank", "   ", PROMPT_ID_NONE, NULL);
     expect("empty", "", PROMPT_ID_NONE, NULL);
     expect("NULL", NULL, PROMPT_ID_NONE, NULL);
+    expect("short", "ab", PROMPT_ID_NONE, NULL);
 
-    /* The excluded placeholder must not be matchable. */
-    expect("blank placeholder not in table",
-           " ", PROMPT_ID_NONE, NULL);
-
-    /* ⭐ THE GENERATOR'S EXCLUSION, ASSERTED DIRECTLY.
-     *
-     * The runtime blank guard in prompt_identify() is currently REDUNDANT: the
-     * generator already drops HELP_BUTTON_SPACE, so no table entry is short
-     * enough for a blank capture to match. The sabotage sweep found this --
-     * deleting the guard left the suite green.
-     *
-     * ⛔ But "redundant today" is not "safe to leave untested". The property
-     * that actually protects the user is THE TABLE CONTAINING NO DEGENERATE
-     * ENTRY, and nothing asserted it: a future regeneration that stopped
-     * excluding blanks would make every short capture match a real label, and
-     * every case above would still pass. So assert the table directly, and
-     * keep the runtime guard as defence in depth for exactly that case. */
-    g_checked++;
-    {
-        int degenerate = 0;
-        for (int i = 0; i < PROMPT_ROW_COUNT; i++) {
-            const char *p = PROMPT_ROWS[i].text;
-            int visible = 0;
-            for (; *p; p++)
-                if (!isspace((unsigned char)*p))
-                    visible++;
-            if (visible < 3)
-                degenerate++;
-        }
-        if (degenerate) {
-            printf("FAIL  %d table entries are degenerate (<3 visible chars) "
-                   "-- they would match noise\n", degenerate);
-            g_failed++;
-        } else {
-            printf("ok    no degenerate entries in %d table rows\n",
-                   PROMPT_ROW_COUNT);
-        }
-    }
+    /* --- A new table (the player chose French) replaces the old texts. --- */
+    if (!pb_plant(FRENCH, (int)(sizeof FRENCH / sizeof FRENCH[0])))
+        return 1;
+    expect("new table: its own text found",
+           "Jouer hors ligne.", PROMPT_ID_FOUND, "HELP_OFFLINE_PLAY");
+    expect("new table: old language gone",
+           "Play offline.", PROMPT_ID_NONE, NULL);
 
     printf("\n%d checked, %d failed\n", g_checked, g_failed);
     return g_failed ? 1 : 0;

@@ -1466,9 +1466,15 @@ static const BYTE *g_text_span_hi;
  * they still called it on every string. A message is not a mechanism. */
 static BOOL g_text_span_ok;
 static int       g_text_indexed;
+/* Bumped whenever the blob may have changed: every path that sets or clears
+ * g_text_blob frees the index first, so this is the one place to count it. */
+static unsigned  g_text_generation = 1;
+
+unsigned gmd_text_generation(void) { return g_text_generation; }
 
 static void text_index_free(void)
 {
+    g_text_generation++;
     if (g_text_off) {
         HeapFree(GetProcessHeap(), 0, g_text_off);
         g_text_off = NULL;

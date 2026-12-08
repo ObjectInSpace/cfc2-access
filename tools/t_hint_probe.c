@@ -8,8 +8,9 @@
  * did nothing" on the modal path. So this drives menu_speak_check_hint() itself
  * and reads what it actually spoke out of the log.
  *
- * ⭐ NO RESOLVER STUB HERE, unlike the modal probe: prompt_id.c carries the real
- * generated table, so identification is the shipping identification.
+ * ⭐ NO RESOLVER STUB HERE, unlike the modal probe: the texts sit in a planted
+ * message table read through the shipping seam, so identification is the
+ * shipping identification.
  */
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,7 @@
 #include "../src/gui_text.h"
 #include "../src/menu_speak.h"
 #include "../src/log.h"
+#include "prompt_blob.h"
 
 /* ⭐ The exact string the game set in the 02:38 run, captured from the log.
  * ACHIEVEMENT_11_DESC, the hint for "The True(r) Final Battle". */
@@ -77,6 +79,13 @@ int main(void)
 {
     int bad = 0;
     log_init();
+    {
+        static const pb_entry e[] = {
+            { "ACHIEVEMENT_11_DESC", HINT },
+            { "ACHIEVEMENT_11_NAME", NAME },
+        };
+        if (!pb_plant(e, 2)) return 1;
+    }
 
     /* --- 1. the hint is SPOKEN, with no cursor movement anywhere ---------- */
     gt_test_reset();
