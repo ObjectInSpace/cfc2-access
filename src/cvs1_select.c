@@ -311,10 +311,7 @@ void cvs1_select_observe(const cvs1_select_sample *s, ULONGLONG root, unsigned r
     cvs1_selection_copy(s, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("cvs1-select: accepted side=%u kind=%u value=%u", p + 1,
-                 choices[p].kind, choices[p].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- acquisition (worker thread) ---------------------------------------- */
@@ -498,8 +495,6 @@ void cvs1_select_tick(void)
         unsigned pair = rom * 2 + sample.variant;
         if (pair != logged) {
             logged = pair;
-            log_line("cvs1-select: admitted ROM %u (%s), shell game version %u",
-                     rom, rom ? "cvs1u" : "cvs1", sample.variant);
         }
     }
     cvs1_audio_route(root, rom);

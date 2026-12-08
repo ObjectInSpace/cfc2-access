@@ -1335,8 +1335,6 @@ void audio_init(const wchar_t *game_dir)
             log_line("audio: ⚠ could not raise device-thread priority (%lu) -- "
                      "cues may crackle under load", GetLastError());
     }
-    log_line("audio: waveOut open, %d x %d frames at %d Hz, volume %d%%",
-             AUD_NBUF, AUDIO_BLOCK, AUDIO_SR, (int)(g_master * 100.0f));
 }
 
 void audio_shutdown(void)

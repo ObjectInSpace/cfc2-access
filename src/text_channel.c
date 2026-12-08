@@ -60,7 +60,6 @@ BOOL tc_say(const wchar_t *text, BOOL interrupt, const char *what)
     if (!WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, (int)sizeof utf8, NULL, NULL))
         lstrcpynA(utf8, "(text too long to log)", sizeof utf8);
     if (speech_say(text, interrupt)) {
-        log_line("%s: spoke: %s", what ? what : "text", utf8);
         return TRUE;
     }
     /* ⚠ Not a warning-and-carry-on. The caller must NOT advance its cursor on
@@ -300,8 +299,6 @@ BOOL tc_register(const char *name, tc_read_fn read)
      * nothing is undiagnosable by ear, so the log must state which key is bound
      * -- and by POSITION as well as by character, since VK_OEM_3 is the key left
      * of `1` and does not produce ` on every layout. */
-    log_line("text-channel: registered '%s' as read-current-text source %d "
-             "(key: ` / the key left of 1)", name, g_source_count);
     return TRUE;
 }
 

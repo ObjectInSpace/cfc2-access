@@ -104,9 +104,7 @@ void stg2_select_observe(const stg2_select_sample *s, ULONGLONG root, unsigned r
     stg2_selection_copy(s, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("stg2-select: accepted side=%u id=%u", p + 1, choices[p].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- acquisition (worker thread) ---------------------------------------- */
@@ -261,7 +259,6 @@ void stg2_select_tick(void)
         static unsigned logged = ~0u;
         if (rom != logged) {
             logged = rom;
-            log_line("stg2-select: admitted ROM %u (%s)", rom, rom == 15 ? "pswd" : "stg2");
         }
     }
     stg2_audio_route(root, rom);

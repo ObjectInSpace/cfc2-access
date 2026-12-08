@@ -72,9 +72,6 @@ BOOL help_line_install(void)
         return FALSE;
     }
     g_help_installed = TRUE;
-    log_line("help: hooked the help-line setter at 0x%llx -- each row's "
-             "description is now the message the game sets for it.",
-             HELP_LINE_SETTER_ADDR);
     return TRUE;
 }
 
@@ -128,7 +125,5 @@ BOOL dialog_install(void)
         return FALSE;
     }
     g_dlg_installed = TRUE;
-    log_line("dialog: hooked the dialog opener at 0x%llx -- every shell prompt "
-             "is read from the dialog's own fields.", DIALOG_OPEN_ADDR);
     return TRUE;
 }

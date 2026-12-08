@@ -70,7 +70,6 @@ int image_scan(image_section *out, int max)
 BOOL image_wait_for_unpack(DWORD timeout_ms)
 {
     DWORD start = GetTickCount();
-    int report = 0;
 
     for (;;) {
         image_section secs[CFC2_MAX_SECTIONS];
@@ -86,10 +85,6 @@ BOOL image_wait_for_unpack(DWORD timeout_ms)
                 continue;   /* a low-entropy .rdata says nothing about .text */
             BOOL rx = (secs[i].protect & (PAGE_EXECUTE_READ | PAGE_EXECUTE)) != 0;
             if (secs[i].unpacked && rx) {
-                log_line("image: unpacked after %lu ms -- section rva=0x%lx "
-                         "distinct=%d/256 prot=0x%lx",
-                         GetTickCount() - start, secs[i].rva,
-                         secs[i].distinct, secs[i].protect);
                 return TRUE;
             }
         }
@@ -104,11 +99,6 @@ BOOL image_wait_for_unpack(DWORD timeout_ms)
             return FALSE;
         }
 
-        /* Progress reporting: a silent 10 s wait is indistinguishable from a
-         * hang, and this runs before anything else can report health. */
-        if (++report % 10 == 0)
-            log_line("image: waiting for unpack... %lu ms elapsed",
-                     GetTickCount() - start);
         Sleep(250);
     }
 }

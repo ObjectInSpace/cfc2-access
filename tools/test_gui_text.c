@@ -1,30 +1,16 @@
 /*
  * Offline self-test for the cGUIObjText reader.
  *
- * It drives the SHIPPING detour body (gt_test_body -> detour_body) and the
- * SHIPPING inspector (gt_test_inspect -> inspect_body) with synthetic objects,
- * so what is tested is what ships. No game needed.
+ * It drives the SHIPPING text-setter body (gt_test_settext_body ->
+ * settext_body) and the readers built on it with synthetic objects, so what
+ * is tested is what ships. No game needed.
  *
- * ⭐⭐ THE PROJECT'S RULE, PAID FOR SEVERAL TIMES: a test that has never been
- * SEEN to fail is not evidence. Every mechanism below was deliberately
- * sabotaged and the suite re-run; the results are recorded at the bottom of
- * this file, next to the sabotage that produced them.
+ * ⭐⭐ A test that has never been SEEN to fail is not evidence: every
+ * mechanism below was sabotaged and the suite re-run.
  *
- * ⚠ What this test canNOT check, stated so a green run is not over-read:
- *
- *  - whether 0x1402f9720 really is cGUIObjText's update method. That rests on
- *    the offline disassembly (the class-name string sits immediately before the
- *    vtable, and this address is in exactly one 8-aligned data slot in the
- *    whole image, that vtable's slot 5) and on the runtime prologue + vtable
- *    guards in check_target(). This test checks the hook's BEHAVIOUR given
- *    those addresses are right.
- *
- *  - ⭐⭐ WHERE THE STRING ACTUALLY LIVES. That is the open question the whole
- *    module exists to answer, and it cannot be answered offline: the layout
- *    has to come from a live object. What the test establishes is that the
- *    inspector correctly reports whatever is there -- including reporting
- *    NOTHING when there is nothing, which is the case a "found it" test would
- *    quietly skip.
+ * ⚠ What this cannot check: whether the hooked addresses are the right
+ * functions. That rests on the offline disassembly and the runtime prologue
+ * guards in gt_install().
  */
 
 #include "../src/gui_text.h"
@@ -47,16 +33,6 @@ static void check(const char *name, int cond, const char *detail)
     failures++;
 }
 
-/* Build a synthetic 528-byte object. Pointer fields are written as addresses
- * inside the buffer itself (base 0x100000), which is exactly the convention
- * gt_test_inspect's resolver implements. */
-#define TEST_BASE 0x100000ULL
-
-static void put_ptr(unsigned char *obj, int off, int points_to)
-{
-    ULONGLONG v = TEST_BASE + (ULONGLONG)points_to;
-    memcpy(obj + off, &v, 8);
-}
 
 /* Case 56's gt_screen_texts() callback: count what it was handed. */
 static BOOL screen_text_cb(const char *text, void *ctx)
@@ -79,225 +55,6 @@ int main(void)
         printf("  FAIL  the fault guard did not fault during its own "
                "self-test -- refusing to run\n");
         return 1;
-    }
-
-    /* The detour filters on the vptr, so the objects handed to it must be
-     * REAL memory whose first qword is (or is not) cGUIObjText's vtable.
-     * ⭐ ours[] stands in for one of our elements, theirs[] for the
-     * OutlineFont the first live run actually caught. */
-    static ULONGLONG ours[4], theirs[4];
-    ours[0]   = GT_VTABLE_ADDR;
-    theirs[0] = 0x141101b78ULL;      /* nGUI::OutlineFont, from run 1 */
-
-    /* --- case 1: the detour passes the original's return value through ----
-     * ⚠ The value is chosen by the stand-in, not computed, so "passed through"
-     * is provable rather than merely plausible.
-     * ⭐ Asserted for a FILTERED-OUT object too (case 1b): the game's control
-     * flow must not depend on whether we were interested in the object. */
-    gt_test_reset();
-    {
-        void *r = gt_test_body(ours, (void *)0x22220000ULL);
-        check("case 1: the original's return value is passed through untouched",
-              r == (void *)(ULONG_PTR)0xABCDEF0012345678ULL,
-              "the detour altered or replaced the game's return value");
-
-        void *r2 = gt_test_body(theirs, NULL);
-        check("case 1b: ... and also for an object we filter OUT",
-              r2 == (void *)(ULONG_PTR)0xABCDEF0012345678ULL,
-              "a filtered call did not pass the original's return value");
-    }
-
-    /* --- case 2: the detour captures OUR instance ------------------------ */
-    check("case 2: an object with our vptr is captured",
-          gt_test_last_captured() == (void *)ours,
-          "the pointer the game handed us was not recorded");
-
-    /* --- case 2b: ⭐⭐ AND ANOTHER CLASS'S OBJECT IS NOT ------------------
-     * THE case this whole revision exists for. Slot 5 is a SHARED helper: it
-     * really does receive OutlineFonts, and run 1 dumped one as though it were
-     * a text element. Capturing must be selective, or the worker thread spends
-     * every poll inspecting objects that were never ours.
-     *
-     * ⚠ Asserted as "still the previous capture", not merely "not theirs" --
-     * a detour that captured nothing at all would pass the weaker form. */
-    {
-        gt_stats st;
-        gt_get_stats(&st);
-        char d[160];
-        snprintf(d, sizeof d, "captured=%p (wanted %p, unchanged); ours=%ld "
-                 "other_class=%ld", gt_test_last_captured(), (void *)ours,
-                 st.ours, st.other_class);
-        check("case 2b: another class's object is filtered out, not captured",
-              gt_test_last_captured() == (void *)ours &&
-              st.ours == 1 && st.other_class == 1, d);
-    }
-
-    /* --- case 3: it counts calls -----------------------------------------
-     * ⭐ The call count is what makes "0 instances" interpretable. With calls
-     * == 0 the hook is not intercepting and nothing can be concluded. And it
-     * counts EVERY call, filtered or not -- filtering is our business, not a
-     * reason to under-report what the game did. */
-    {
-        gt_stats st;
-        gt_get_stats(&st);
-        char d[128];
-        snprintf(d, sizeof d, "expected 2 calls, got %ld", st.calls);
-        check("case 3: invocations are counted, filtered ones included",
-              st.calls == 2, d);
-    }
-
-    /* --- case 4: a pointer field holding text is found ------------------- */
-    gt_test_reset();
-    {
-        unsigned char obj[GT_CLASS_SIZE];
-        memset(obj, 0, sizeof obj);
-        strcpy((char *)obj + 0x100, "CONTINUE");
-        put_ptr(obj, GT_CAND_B, 0x100);
-
-        int off = -1;
-        BOOL ok = gt_test_inspect(obj, sizeof obj, &off);
-        char d[128];
-        snprintf(d, sizeof d, "ran=%d, offset=%d (wanted 0x%x)",
-                 (int)ok, off, GT_CAND_B);
-        check("case 4: a pointer field holding text is located", ok && off == GT_CAND_B, d);
-    }
-
-    /* --- case 5: NOTHING is reported when there is nothing ---------------
-     * ⭐⭐ THE CASE THAT MATTERS MOST, and the one a "did it find the string"
-     * test would never write. An inspector that always names some offset is
-     * useless: the whole point of running it in-game is to believe it when it
-     * says a field IS the string. If it cannot say "no", its yes means
-     * nothing. -1, not 0 -- "could not tell" and "offset 0" must not look
-     * alike. */
-    {
-        unsigned char obj[GT_CLASS_SIZE];
-        memset(obj, 0, sizeof obj);
-        /* Pointer-shaped fields that resolve to binary noise, not text. */
-        put_ptr(obj, GT_CAND_A, 0x080);
-        put_ptr(obj, GT_CAND_B, 0x090);
-        for (int i = 0x80; i < 0xa0; i++)
-            obj[i] = (unsigned char)(0x80 + (i & 0x3f));   /* non-ASCII */
-
-        int off = -1;
-        BOOL ok = gt_test_inspect(obj, sizeof obj, &off);
-        char d[128];
-        snprintf(d, sizeof d, "ran=%d, offset=%d (wanted -1)", (int)ok, off);
-        check("case 5: an object with no text yields NO conclusion (-1)",
-              ok && off == -1, d);
-    }
-
-    /* --- case 6: an inline string is found too ---------------------------
-     * ⚠ A sweep that only followed pointers would miss a fixed char array in
-     * the object entirely, and a fixed array is just as likely a design. */
-    {
-        unsigned char obj[GT_CLASS_SIZE];
-        memset(obj, 0, sizeof obj);
-        strcpy((char *)obj + 0x120, "OPTIONS");
-
-        int off = -1;
-        BOOL ok = gt_test_inspect(obj, sizeof obj, &off);
-        char d[128];
-        snprintf(d, sizeof d, "ran=%d, offset=%d (wanted 0x120)", (int)ok, off);
-        check("case 6: a string stored INLINE is located", ok && off == 0x120, d);
-    }
-
-    /* --- case 7: a longer string beats a candidate offset ----------------
-     * ⭐ The two offline candidate offsets earned a look, not a verdict. If
-     * another offset holds better text, it wins -- otherwise a wrong guess
-     * from the offline reading would outrank the real field forever. */
-    {
-        unsigned char obj[GT_CLASS_SIZE];
-        memset(obj, 0, sizeof obj);
-        strcpy((char *)obj + 0x0c0, "ab");                 /* short, candidate */
-        put_ptr(obj, GT_CAND_A, 0x0c0);
-        strcpy((char *)obj + 0x0e0, "PLAYER SELECT MODE");  /* long, elsewhere */
-        put_ptr(obj, 0x150, 0x0e0);
-
-        int off = -1;
-        gt_test_inspect(obj, sizeof obj, &off);
-        char d[128];
-        snprintf(d, sizeof d, "offset=%d (wanted 0x150, the longer string)", off);
-        check("case 7: a clearly longer string outranks a candidate offset",
-              off == 0x150, d);
-    }
-
-    /* --- case 8: a wide (UTF-16) string is recognised --------------------
-     * The shell is a Japanese-authored engine; a widened copy in the element
-     * would be unsurprising, so it is checked rather than assumed absent. */
-    {
-        unsigned char obj[GT_CLASS_SIZE];
-        memset(obj, 0, sizeof obj);
-        const char *w = "MUSEUM";
-        for (int i = 0; w[i]; i++) obj[0x0b0 + i * 2] = (unsigned char)w[i];
-        put_ptr(obj, GT_CAND_B, 0x0b0);
-
-        int off = -1;
-        gt_test_inspect(obj, sizeof obj, &off);
-        char d[128];
-        snprintf(d, sizeof d, "offset=%d (wanted 0x%x)", off, GT_CAND_B);
-        check("case 8: a UTF-16 string is recognised", off == GT_CAND_B, d);
-    }
-
-    /* --- case 9: the WRONG CLASS is refused, not dumped ------------------
-     * ⛔⛔ THE CASE THE FIRST LIVE RUN BOUGHT. The hook target was a shared
-     * helper three sites reach by a direct call, so it received an
-     * nGUI::OutlineFont -- and the module dumped 41 lines of Adobe glyph
-     * names, with BOTH "candidate" offsets holding plausible strings
-     * ("uni0623", "uniFE84"). Nothing there was a menu label.
-     *
-     * ⭐ The vptr check saved it from being a false finding, but only as a
-     * WARNING above a full dump. If the code prints a warning, something must
-     * FAIL on it -- so a foreign vptr now REFUSES, and this case pins that.
-     *
-     * ⚠ Checked through the stats counter rather than by inspecting the log,
-     * because a log line is not a mechanism. This asserts the refusal HAPPENED
-     * and was COUNTED.
-     *
-     * ⛔ NOTE the limit: gt_poll_and_log() needs an installed hook, which no
-     * offline test has. So this case asserts the counter's contract -- that a
-     * fresh module reports zero wrong-class sightings and that the field is
-     * actually plumbed through gt_get_stats() -- while the REFUSAL ITSELF is
-     * proven by the live run recorded in the sabotage log, not here. Said
-     * plainly so a green suite is not read as covering it. */
-    {
-        gt_test_reset();
-        gt_stats st;
-        gt_get_stats(&st);
-        char d[128];
-        snprintf(d, sizeof d, "a fresh module reported %ld wrong-class "
-                 "sighting(s)", st.wrong_class);
-        check("case 9: the wrong-class counter is plumbed and starts at zero",
-              st.wrong_class == 0, d);
-    }
-
-    /* --- case 9b: ⭐⭐ the CTOR probe captures UNCONDITIONALLY --------------
-     * The opposite property to case 2b, and it must be asserted separately
-     * because the two detours are deliberately different.
-     *
-     * At constructor entry the object is raw allocation -- the factory stamps
-     * the vptr in only AFTER the ctor returns. So a vptr filter on the ctor
-     * would reject every object and manufacture precisely the false zero this
-     * probe exists to escape.
-     *
-     * ⚠ The object handed in here carries the OutlineFont vptr, i.e. a value
-     * the update detour is required to reject. The ctor detour must capture it
-     * anyway. Anyone later "tidying up" by sharing one filter between the two
-     * detours breaks this case, which is the point of writing it. */
-    {
-        gt_test_reset();
-        static ULONGLONG raw[4];
-        raw[0] = 0x141101b78ULL;        /* NOT ours -- and captured regardless */
-
-        void *r = gt_test_ctor_body(raw);
-        gt_stats st;
-        gt_get_stats(&st);
-        char d[192];
-        snprintf(d, sizeof d, "ret=%p captured=%p (wanted %p) ctors=%ld "
-                 "(wanted 1)", r, gt_test_last_captured(), (void *)raw,
-                 st.ctors);
-        check("case 9b: the ctor probe counts and captures with NO vptr filter",
-              r == (void *)(ULONG_PTR)0xC0FFEE0011223344ULL &&
-              gt_test_last_captured() == (void *)raw && st.ctors == 1, d);
     }
 
     /* --- case 9d: ⭐⭐⭐ THE TEXT SETTER CAPTURES THE STRING ----------------
@@ -375,9 +132,9 @@ int main(void)
             snprintf(s, sizeof s, "LABEL %d", i);
             gt_test_settext_body(obj, s, NULL, 0);
         }
-        /* Drain: the mailbox holds one slot, so this is the most recent set
-         * that the writer managed to publish. */
-        gt_test_take_text(got, sizeof got);
+        /* The prose slot holds the newest arrival. */
+        gt_test_focus_enable();
+        gt_newest_prose_if_new(got, sizeof got);
         gt_stats st;
         gt_get_stats(&st);
         char d[192];
@@ -387,49 +144,6 @@ int main(void)
               strcmp(got, "LABEL 499") == 0 && st.settext_calls == 500, d);
     }
 
-    /* --- case 9c: ⛔⛔ THE TWO PROLOGUE CONSTANTS ARE NOT THE SAME ---------
-     * A run was spent on this. The ctor check reused the update method's
-     * prologue constant, and the two differ in ONE byte -- both are
-     * `push rbx; sub rsp,N` but with N = 0x20 and 0x30. The ctor hook silently
-     * declined to install.
-     *
-     * ⭐ The offline suite could not have caught it as written, because
-     * nothing here asserted what the constants ARE. This case fixes that: it
-     * pins the expected bytes for both targets against the values read from
-     * the dump. If someone "simplifies" the two constants back into one, or
-     * edits a target address without re-reading its prologue, this fails on
-     * the bench instead of costing a launch.
-     *
-     * ⚠ It cannot verify the addresses are the RIGHT functions -- only that
-     * the recorded bytes match what was disassembled. That distinction is the
-     * same one stated at the top of this file. */
-    {
-        extern const BYTE *gt_test_prologue(int which, int *len);
-        int ul = 0, cl = 0;
-        const BYTE *up = gt_test_prologue(0, &ul);
-        const BYTE *cp = gt_test_prologue(1, &cl);
-        /* ⚠ These two are now EQUAL, and that is correct: after the vtable was
-         * fixed, slot 13 of the real instance vtable (0x1402fd6a0) has the
-         * same frame size as the ctor. An earlier version of this case
-         * asserted they must DIFFER -- which was true of the addresses then in
-         * use and became a false requirement the moment one address changed.
-         *
-         * ⭐ So pin the VALUES against the dump, never the relationship
-         * between them. What matters is that each constant matches the bytes
-         * at its own target, not how the two compare. */
-        const BYTE want_u[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20 };
-        const BYTE want_c[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20 };
-        BOOL ok = up && cp && ul == 6 && cl == 6 &&
-                  memcmp(up, want_u, 6) == 0 && memcmp(cp, want_c, 6) == 0;
-        char d[192];
-        snprintf(d, sizeof d,
-                 "update=%02x %02x %02x %02x %02x %02x  ctor=%02x %02x %02x "
-                 "%02x %02x %02x", up[0], up[1], up[2], up[3], up[4], up[5],
-                 cp[0], cp[1], cp[2], cp[3], cp[4], cp[5]);
-        check("case 9c: both prologue constants match the dump's bytes",
-              ok, d);
-    }
-
     /* --- case 10: install REFUSES when the target is not the expected code -
      * ⭐⭐ Reported as a REASON, not a bare FALSE. A test asserting only
      * "install failed" passes with every guard deleted, because MinHook
@@ -437,8 +151,8 @@ int main(void)
      * and the assertion worthless. Asking WHICH layer refused is what makes
      * the guard observable.
      *
-     * Here nothing is mapped at 0x1402f9720 in the test process, so the
-     * protection check must be the one that fires -- before any byte is
+     * Here none of the setter addresses is mapped in the test process, so
+     * the protection check must be the one that fires -- before any byte is
      * written to any address. */
     {
         gt_stats st;

@@ -348,54 +348,15 @@ BOOL gt_install(void);
 gt_install_status gt_install_why(void);
 void gt_remove(void);
 
-/* ⭐ Both counts, not just the second. "0 instances captured" means nothing
- * beside an unknown call count: with calls == 0 the hook is not intercepting
- * and NOTHING can be concluded. This project's rule is that "could not
- * measure" must be distinguishable from "measured nothing". */
+/* The text setter's counts, for the offline tests: calls, those whose
+ * object was ours and carried text, those filtered out as another class,
+ * and guarded reads that faulted. */
 typedef struct {
     BOOL  installed;
-    LONG  calls;      /* how many times the update method ran                */
-    LONG  distinct;   /* how many distinct instances were inspected          */
-    LONG  faults;     /* guarded reads that faulted while inspecting         */
-    /* ⭐⭐ Instances whose vptr was NOT cGUIObjText's. Nonzero means the hook
-     * target is reached by something other than this class's vtable -- i.e.
-     * the target is wrong. It is surfaced as a COUNT rather than left in the
-     * log because that is exactly the failure the first live run hit, and a
-     * failure worth a diagnosis is worth a number. */
-    LONG  wrong_class;
-    /* Calls filtered out in the detour because the object was another class.
-     * ⭐ EXPECTED and normal -- this is a shared helper. It is `ours` beside it
-     * that says whether the hook is useful: a big other_class with ours == 0
-     * means we are hooked where this class never goes. */
+    LONG  faults;
     LONG  other_class;
-    LONG  ours;       /* calls whose object WAS a cGUIObjText */
-
-    /* ⭐⭐ Constructions seen -- the number that makes every other zero here
-     * interpretable. An update hook that never fires is ambiguous: wrong
-     * method, or no objects? This separates them, because the ctor has exactly
-     * one caller and therefore catches every object of the class.
-     *
-     * ⚠ Read it beside `ctor_hooked`. ctors == 0 with ctor_hooked == FALSE
-     * measures nothing at all -- "could not measure" must never look like
-     * "measured zero". */
-    LONG  ctors;
-    BOOL  ctor_hooked;
-
-    /* ⭐ Sweep accounting. `distinct` counts objects READ; `with_text` counts
-     * those that actually held a string. Reporting both is what makes a quiet
-     * log interpretable: "swept 400, 0 with text" is a finding, while a bare
-     * absence of log lines could equally mean the sweep never ran. */
     LONG  with_text;
-
-    /* ⭐ Calls to the text setter. Beside `with_text` it says which of two very
-     * different faults you are looking at: 0 calls means the hook never fired;
-     * many calls with 0 texts means the vptr filter rejected them all. */
     LONG  settext_calls;
-
-    /* ⭐ Per-overload counts, in the order cGUIObjText.25, .26,
-     * cGUIObjMessage.25, .26. The previous run could only say "setText ran 0
-     * times" because one of four was hooked; this says WHICH fires. */
-    LONG  settext_each[GT_SETTEXT_COUNT];
 } gt_stats;
 
 void gt_get_stats(gt_stats *out);
@@ -451,27 +412,6 @@ BOOL gt_newest_markup_if_new(char *out, int outlen);
 
 BOOL gt_take_caption(char *out, int outlen);
 
-/* ⭐⭐ Dump each live text object's raw fields, looking for one that orders
- * objects by SCREEN POSITION. Two screens need it -- the Lobby ID field and
- * the Music chooser's game strip -- because on both the text is readable and
- * the caption channel is silent, so insertion order is the only join left and
- * insertion order is DEMONSTRABLY WRONG (the edited slot is first in one run
- * and last in another).
- *
- * ⚠ A dump, not a detector: it prints offsets and values and leaves the
- * identification to a human with a known on-screen order to compare against.
- * Guessing which field "looks like" a coordinate is the shape-matching that
- * went 0 for 4 on this project.
- *
- * Switch: cfc2_layout.on. Absent = off, and it does nothing at all. */
-/* ⭐⭐⭐ Hunt the MODAL SELECTION: snapshot the parent object both option
- * widgets point at (+0x088) and report what changes when the user moves.
- *
- * ⭐ Anchored, not a blind scan: the anchor is a pointer the game itself shares
- * between exactly the two widgets of one control, and the control is the user
- * pressing a direction. Reports OFFSETS AND VALUES only -- never a conclusion.
- *
- * Switch: cfc2_modal.on. Absent = off. */
 
 /* ⭐⭐ THE NUMBERED-LIST LOOKUP: find a live object whose text begins with the
  * decimal number `n` followed by '.', and copy that text out.
@@ -630,9 +570,6 @@ BOOL gt_column_item(const void *screen, float x, float pair_x, int position,
 BOOL gt_part_text(const void *screen, int part_id, int child,
                   char *out, int outlen);
 
-/* Log every child (index and text) of one part, once per (screen, part).
- * Measurement for a screen whose child layout is not yet established. */
-void gt_part_dump_once(const void *screen, int part_id, const char *why);
 
 /* ⭐⭐ The layout animation a part is PLAYING -- how the game shows or hides a
  * row's children. 0x140309440 (play animation) compares the request with
@@ -660,44 +597,16 @@ BOOL gt_part_sub_text(const void *screen, int part_id, int child, int sub,
  * asks what the inspector CONCLUDED about it; it never asks the inspector to
  * confirm an answer the harness already knows how to compute. */
 
-/* Drive the shipping detour body with a synthetic instance pointer. Returns
- * what the stand-in "original" returned, so a test can prove the return value
- * is passed through untouched. */
-void *gt_test_body(void *self, void *arg);
 
-/* What did the detour record? Returns the most recently captured pointer. */
-void *gt_test_last_captured(void);
 
-/* Drive the shipping CONSTRUCTOR detour with a synthetic object.
- *
- * ⭐⭐ The property that matters here is the opposite of the update detour's:
- * the ctor hook must capture UNCONDITIONALLY, with no vptr filter, because at
- * ctor entry the vptr has not been written yet. A filter here would reject
- * every object and produce exactly the false zero the probe exists to escape.
- * So the test hands it an object whose vptr is deliberately NOT ours and
- * requires it to be captured anyway. */
-void *gt_test_ctor_body(void *self);
 
 /* Drive the shipping TEXT SETTER detour with a synthetic object and string.
- * `out`/`outlen` receive whatever the detour published, so the test asks what
+ * `out`/`outlen` receive the arrival the detour published, so the test asks what
  * was CAPTURED rather than re-deriving what the detour should have done.
  * Returns the value the stand-in original returned, to prove pass-through. */
 void *gt_test_settext_body(void *self, const char *s, char *out, int outlen);
 
-/* Drain the text mailbox the way the worker does. Returns TRUE if it held
- * something. ⭐ Exists so a test can prove the READER side works under load --
- * the half that failed silently in the first live run. */
-BOOL gt_test_take_text(char *out, int outlen);
 
-/* Run the shipping INSPECTOR over a caller-supplied buffer that stands in for
- * an instance, and report what it found. "text_offset" is set to the offset
- * the inspector believes holds the string, or -1 if it reached no conclusion.
- *
- * ⭐ -1 is a RETURN VALUE, not an all-zero result: "could not tell" and
- * "offset 0" must not look alike (memory: inconclusive-must-be-a-return-value).
- *
- * Returns TRUE if the inspector ran to completion over the whole buffer. */
-BOOL gt_test_inspect(const void *buf, SIZE_T len, int *text_offset);
 
 /* Reset all captured state, so one test cannot inherit another's. */
 void gt_test_reset(void);

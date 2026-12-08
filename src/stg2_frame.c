@@ -57,8 +57,7 @@ static const unsigned char PLASMA_CAP[13] = { 3,3,3,3,3,3,3,3,3,3,3,3,3 };
 
 typedef void (*pfn_frame)(void);
 static pfn_frame g_real_frame;
-static volatile LONG g_frames, g_changes, g_installed, g_pauses;
-static int g_last_hp[2] = { -1, -1 };
+static volatile LONG g_frames, g_installed;
 static match_audio_producer g_prod = {
     .feeds = MATCH_AUDIO_FEED_HEALTH | MATCH_AUDIO_FEED_RESOURCE |
              MATCH_AUDIO_FEED_BEACON | MATCH_AUDIO_FEED_CLOCK
@@ -169,13 +168,7 @@ static void frame_detour(void)
             memcpy(cam + 16, (const void *)(ULONG_PTR)(ctx + PROJ_OFF), 64);
         }
         stg2_frame_decode((const unsigned char *)(ULONG_PTR)root, have_cam ? cam : NULL, &m);
-        for (int p = 0; p < 2; p++) {
-            int v = m.in_match && m.owner[p].health.valid ? m.owner[p].health.value : -1;
-            if (v >= 0 && g_last_hp[p] != v) InterlockedIncrement(&g_changes);
-            g_last_hp[p] = v;
-        }
         match_audio_feed(&g_prod, epoch, &m);
-        InterlockedExchange(&g_pauses, (LONG)g_prod.pauses);
     }
     g_real_frame();
 }
@@ -253,7 +246,6 @@ BOOL stg2_frame_install(void)
         return FALSE;
     }
     InterlockedExchange(&g_installed, 1);
-    log_line("stg2-frame: hooked Plasma Sword's per-frame update at 0x%llx", FRAME_FN);
     return TRUE;
 }
 
@@ -265,19 +257,3 @@ void stg2_frame_remove(void)
 
 LONG stg2_frame_count(void) { return InterlockedCompareExchange(&g_frames, 0, 0); }
 
-/* Rate-limited by TIME (a counter that always changes cannot gate itself). */
-void stg2_frame_log_stats(void)
-{
-    static ULONGLONG last_tick;
-    static LONG last_frames, last_changes;
-    ULONGLONG now = GetTickCount64();
-    LONG f, c;
-    if (last_tick == 0) { last_tick = now; return; }
-    if (now - last_tick < 10000) return;
-    f = g_frames; c = g_changes;
-    if (f != last_frames)
-        log_line("stg2-frame: %ld frames (%.0f/s), %ld health-change(s), %ld pause(s)",
-                 f, (double)(f - last_frames) * 1000.0 / (double)(now - last_tick),
-                 c - last_changes, (long)g_pauses);
-    last_tick = now; last_frames = f; last_changes = c;
-}

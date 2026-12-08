@@ -32,7 +32,6 @@ void z3u_frame_remove(void);
 /* Detour entries so far (either copy); the worker uses it to notice a
  * stalled frame. */
 LONG z3u_frame_count(void);
-void z3u_frame_log_stats(void);
 
 /* Decode Alpha 3 state at `root` (the published primary block of copy `b`).
  * Pure arithmetic on the bytes; in_match false outside the match screen. */

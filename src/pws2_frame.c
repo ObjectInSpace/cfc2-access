@@ -102,8 +102,7 @@ static const unsigned char g_food[] = { 0x10,0x11,0x12,0x53,0x54,0x55,0x56,0x57,
 
 typedef void (*pfn_frame)(void);
 static pfn_frame g_real_frame;
-static volatile LONG g_frames, g_changes, g_installed, g_pings;
-static int g_last_hp[MATCH_AUDIO_OWNERS] = { -1, -1, -1, -1 };
+static volatile LONG g_frames, g_installed;
 static match_audio_producer g_prod = {
     .feeds = MATCH_AUDIO_FEED_HEALTH | MATCH_AUDIO_FEED_RESOURCE | MATCH_AUDIO_FEED_CLOCK
 };
@@ -503,11 +502,6 @@ static void frame_detour(void)
         BOOL have_cam = ctx && ctx < 0x00007FFF00000000ull;
         if (have_cam) memcpy(proj, (const void *)(ULONG_PTR)(ctx + PROJ_OFF), 64);
         pws2_frame_decode(s, have_cam ? proj : NULL, &m);
-        for (int p = 0; p < MATCH_AUDIO_OWNERS; p++) {
-            int v = m.in_match && m.owner[p].health.valid ? m.owner[p].health.value : -1;
-            if (v >= 0 && g_last_hp[p] != v) InterlockedIncrement(&g_changes);
-            g_last_hp[p] = v;
-        }
         match_audio_feed(&g_prod, epoch, &m);
         {
             static pws2_pickup_watch watch;
@@ -554,7 +548,6 @@ static void frame_detour(void)
             static pickup_sample pick[PICKUP_SLOTS];
             pws2_pickups_decode(s, root, have_cam ? proj : NULL, pick);
             pickup_cues_frame(&g_cues, epoch, pick);
-            InterlockedExchange(&g_pings, (LONG)g_cues.pings);
         }
         last_counter = pws2_frame_counter(s);
     }
@@ -674,7 +667,6 @@ BOOL pws2_frame_install(void)
         return FALSE;
     }
     InterlockedExchange(&g_installed, 1);
-    log_line("pws2-frame: hooked Power Stone 2's per-frame update at 0x%llx", FRAME_FN);
     /* The pickup handler, for touched pickups. Without it the rest still
      * works; lifted pickups are still announced. */
     if (memcmp((const void *)(ULONG_PTR)PICKUP_FN, PICKUP_SIG, sizeof PICKUP_SIG)) {
@@ -685,7 +677,6 @@ BOOL pws2_frame_install(void)
         log_line("pws2-frame: ⛔ MinHook refused the pickup handler 0x%llx", PICKUP_FN);
     } else {
         InterlockedExchange(&g_pickup_installed, 1);
-        log_line("pws2-frame: hooked the pickup handler at 0x%llx", PICKUP_FN);
     }
     return TRUE;
 }
@@ -700,19 +691,3 @@ void pws2_frame_remove(void)
 
 LONG pws2_frame_count(void) { return InterlockedCompareExchange(&g_frames, 0, 0); }
 
-/* Rate-limited by TIME (a counter that always changes cannot gate itself). */
-void pws2_frame_log_stats(void)
-{
-    static ULONGLONG last_tick;
-    static LONG last_frames, last_changes;
-    ULONGLONG now = GetTickCount64();
-    LONG f, c;
-    if (last_tick == 0) { last_tick = now; return; }
-    if (now - last_tick < 10000) return;
-    f = g_frames; c = g_changes;
-    if (f != last_frames)
-        log_line("pws2-frame: %ld frames (%.0f/s), %ld health-change(s), %ld pickup ping(s) in all",
-                 f, (double)(f - last_frames) * 1000.0 / (double)(now - last_tick),
-                 c - last_changes, (long)g_pings);
-    last_tick = now; last_frames = f; last_changes = c;
-}

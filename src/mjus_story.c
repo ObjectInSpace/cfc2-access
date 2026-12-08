@@ -207,7 +207,6 @@ void mjus_story_tick(void)
         logged_missing = missing;
     }
     if (full != logged_full) {
-        log_line("mjus-story: queue busy %ld time(s); lines retried", full);
         logged_full = full;
     }
     /* An intro that ended takes its narration with it: unspoken screens are
@@ -223,7 +222,6 @@ void mjus_story_tick(void)
             tc_queue_clear(&g_nar);
             if (nar_spoke_at && GetTickCount64() - nar_spoke_at < 90000) {
                 speech_stop();
-                log_line("mjus-story: intro ended; narration stopped");
             }
             nar_spoke_at = 0;
         }

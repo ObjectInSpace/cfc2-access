@@ -12,63 +12,13 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The update method's signature as far as we can tell: a this-call taking one
- * further argument.
- *
- * ⛔⛔ THE SIGNATURE TRAP THIS PROJECT ALREADY PAID FOR. menu_cursor's detour
- * declared FOUR arguments where the real helper took SIX, so the original read
- * its 5th and 6th out of stack slots our frame never filled -- and the 5th was
- * the cursor SFX selector, which the user HEARD change. Ten passing tests
- * missed it, because each asked what the hook REPORTED and none asked what it
- * PASSED ON.
- *
- * ⭐ Here the reading is different, and safer: 0x1402f9720 uses only rcx and
- * rdx before its first call (mov rcx,rdx / mov rbx,rdx / mov rdi,rcx at
- * 0x1402f9750-0x1402f9765), and it never touches r8/r9 or any inbound stack
- * slot. Two arguments is the whole signature. Verified by reading the
- * instructions, not by assuming the common case.
- *
- * ⚠ The return value is passed through untouched whatever we conclude, so even
- * if this reading were wrong in some way we have not seen, the game's control
- * flow does not depend on us. */
-typedef void *(*pfn_update)(void *self, void *arg);
 
-static pfn_update g_real_update;
 
-/* The constructor: `cGUIObjText *ctor(cGUIObjText *this)` -- one argument, and
- * it returns `this` (`mov rax,rbx` before the epilogue). */
-typedef void *(*pfn_ctor)(void *self);
-static pfn_ctor g_real_ctor;
-
-static volatile LONG g_calls;
-static volatile LONG g_distinct;
 static volatile LONG g_faults;
-/* Instances whose vptr was not this class's -- see gt_poll_and_log(). A
- * nonzero count means the hook target is wrong, not that the game misbehaved. */
-static volatile LONG g_wrong_class;
 /* Calls whose object was a DIFFERENT class -- expected and normal for a shared
- * helper, so counted separately from g_wrong_class (which means the filter let
- * one through and is a BUG). */
+ * helper. */
 static volatile LONG g_other_class;
-/* Calls whose object WAS ours. ⭐ The number that says the filter is working:
- * a large g_other_class with g_ours == 0 means we are hooked to something this
- * class never reaches. */
-static volatile LONG g_ours;
-/* ⭐⭐ Constructions seen. THE decisive number: cGUIObjText objects that were
- * actually built. It answers a question no update-method hook can, because
- * every such hook confounds "wrong method" with "no objects exist". */
-static volatile LONG g_ctors;
 
-/* A ring of recently constructed instances, re-inspected by the worker on
- * later polls -- see hook_ctor() for why capture-time inspection cannot work.
- * ⚠ Plain pointers, never owned and never freed by us; every use re-validates. */
-#define GT_RING_SIZE 32
-static void *volatile g_ring[GT_RING_SIZE];
-static volatile LONG  g_ring_next;
-/* Which ring entry the worker sweeps next, and how many objects it has found
- * carrying text. ⭐ The second is reported: "swept N, found text in M" is
- * interpretable where a bare "no text" is not. */
-static LONG           g_sweep_at;
 static volatile LONG  g_with_text;
 
 /* ⭐ The text setter's channel. `g_settext_calls` beside `g_with_text` is what
@@ -76,11 +26,6 @@ static volatile LONG  g_with_text;
  * rejecting everything, which is a different fault from the hook never firing. */
 static volatile LONG  g_settext_calls;
 #define GT_TEXT_MAX 256
-static char           g_text_buf[GT_TEXT_MAX];
-static void          *g_text_self;
-static volatile LONG  g_text_ready;   /* mailbox full */
-static volatile LONG  g_text_busy;    /* claim flag over g_text_buf */
-static char           g_text_last[GT_TEXT_MAX];  /* dedupe: last logged */
 /* ⭐⭐ THE INSTANCE SET -- step 1 of the GUI-instance route
  * (docs/gui-instance-route.md).
  *
@@ -116,10 +61,6 @@ typedef struct {
 static gt_instance   g_inst[GT_INST_MAX];
 static volatile LONG g_inst_count;
 static volatile LONG g_inst_busy;
-/* ⭐ EVICTIONS, not drops. The table now replaces its oldest entry rather than
- * refusing new ones, so nothing is lost silently -- a high count just means the
- * session has visited many screens, which is expected. */
-static volatile LONG g_inst_evicted;
 
 /* The header promises callers this size; a mismatch would silently truncate
  * captions. Caught at COMPILE time rather than by a comment asking nicely. */
@@ -168,23 +109,7 @@ static LONG  g_markup_serial;
 /* Stamped by gt_note_focus_move() from the cursor hook. Never read as a
  * timestamp -- only compared for equality/order. */
 static volatile LONG g_move_seq;
-/* ⭐ Liveness: if this is 0, the cursor side never called us and EVERY record
- * carries seq 0. Then "no caption tracked the cursor" would be unfalsifiable,
- * so the report must refuse to conclude. */
-static volatile LONG g_move_notifications;
 
-/* The most recently seen instance, published for the worker thread.
- *
- * ⚠ A sequence counter, not a flag: the hook runs on the game's render thread
- * and the reader on ours. A plain "new data" boolean could be cleared between
- * the hook's write and the reader's read and lose the capture. The reader
- * snapshots and compares the sequence either side of its copy; if they differ
- * the hook wrote during the copy and the snapshot is discarded rather than
- * reported torn. Same discipline as menu_cursor. */
-static volatile LONG  g_seq;
-static void          *g_last_self;
-static void          *g_last_caller;
-static LONG           g_taken_seq;
 
 static BOOL              g_installed;
 static gt_install_status g_why = GT_INSTALL_NOT_TRIED;
@@ -198,117 +123,6 @@ static BOOL g_focus_test_mode;
 
 gt_install_status gt_install_why(void) { return g_why; }
 
-/* --- the detour ----------------------------------------------------------
- *
- * ⚠⚠ IT DEREFERENCES NOTHING. It records a pointer VALUE and calls the
- * original. That is the entire body, and it is deliberate: this runs on the
- * game's threads, and this project has already taken the game down by reading
- * through a caller-supplied pointer inside a hook. Recording a value cannot
- * fault. All inspection happens later, on our worker thread, where a fault is
- * caught by the guard and costs us a log line instead of the process.
- *
- * ⚠ The original is called UNCONDITIONALLY and its result returned untouched.
- */
-static void *detour_body(pfn_update real, void *self, void *arg, void *caller)
-{
-    InterlockedIncrement(&g_calls);
-
-    /* ⭐⭐ THE FILTER THAT MAKES A SHARED HELPER USABLE.
-     *
-     * This helper runs for several GUI classes -- that is WHY it runs per
-     * element per frame, and why it is the right hook. But it means most calls
-     * are not ours. Publishing every one would fill the channel with
-     * OutlineFonts and the worker would rarely see a cGUIObjText.
-     *
-     * So read ONE qword -- the vptr -- and publish only our class's objects.
-     *
-     * ⚠⚠ THIS IS THE ONLY DEREFERENCE IN THE DETOUR, and it is the narrowest
-     * possible one: 8 bytes at offset 0 of a pointer the game is CURRENTLY
-     * making a virtual call through. If [self+0] were unreadable the game
-     * would already have crashed reaching us. It is still guarded, because
-     * "the game would have crashed" is an argument, and this project has been
-     * wrong about exactly this kind of argument before -- a caller's pointer
-     * is untrusted even when the reasoning says otherwise.
-     *
-     * ⭐ Everything wider than these 8 bytes stays where it was: on the worker
-     * thread, under the guard, off the game's threads. */
-    /* ⚠⚠ TWO LAYERS, NOT ONE. The fault guard alone is not enough and this was
-     * proven here, not reasoned about: with only MEM_GUARDED around the read,
-     * the offline suite died with 0xC0000005 on the test's synthetic pointer.
-     * The guard is a vectored handler, and a fault taken on a thread whose
-     * frame it cannot unwind still takes the process down.
-     *
-     * ⭐ So ask the memory manager FIRST (mem_readable_run), and keep the guard
-     * as the second layer for the TOCTOU window -- another thread can free the
-     * region between the query and the read. This is exactly the pairing
-     * menu_cursor's cursor_is_safe() + MEM_GUARDED uses, and the same reason.
-     *
-     * ⚠ Checked every call, never cached: a GUI object is freed on a screen
-     * change and a pointer that passed a moment ago is not a pointer that
-     * still passes. */
-    ULONGLONG vptr = 0;
-    BOOL faulted = FALSE;
-    if (!self || ((ULONG_PTR)self & 7u) ||
-        mem_readable_run(self, sizeof(vptr)) < sizeof(vptr)) {
-        InterlockedIncrement(&g_other_class);
-        return real(self, arg);
-    }
-    MEM_GUARDED(faulted, vptr = *(volatile ULONGLONG *)self);
-    if (faulted || vptr != GT_VTABLE_ADDR) {
-        if (faulted)
-            InterlockedIncrement(&g_faults);
-        else
-            InterlockedIncrement(&g_other_class);
-        return real(self, arg);
-    }
-
-    InterlockedIncrement(&g_ours);
-
-    /* Publish. Bump, write, bump: a reader seeing the same even value either
-     * side of its copy knows the copy was clean. */
-    InterlockedIncrement(&g_seq);
-    g_last_self   = self;
-    g_last_caller = caller;
-    InterlockedIncrement(&g_seq);
-
-    return real(self, arg);
-}
-
-/* ⚠ __builtin_return_address(0) is the GAME's return address: MinHook patches
- * the target with a jmp and pushes nothing, so the address the CPU pushed for
- * the call is still the one on the stack. GCC has no _ReturnAddress().
- *
- * ⚠ Recorded and compared only, never dereferenced -- unlike a caller-SUPPLIED
- * pointer, our own return address is trustworthy, but it still buys nothing to
- * treat it as memory.
- *
- * ⛔ NOT normalised to a call site here, unlike menu_cursor. This method is
- * VTABLE-dispatched (call qword ptr [rax+0x28]), so the byte five back is not
- * 0xE8 and the "ret - 5" rule menu_cursor uses does not apply. Applying it
- * anyway would manufacture a plausible-looking address that is not a call
- * site. The raw value is logged as what it is. */
-static void *hook_update(void *self, void *arg)
-{
-    return detour_body(g_real_update, self, arg,
-                       __builtin_return_address(0));
-}
-
-/* The constructor detour -- the BIRTH probe.
- *
- * ⚠⚠ NO VPTR FILTER HERE, and that is deliberate rather than an oversight.
- * At ctor entry the object is raw allocation: the factory writes the vptr only
- * AFTER this returns. Filtering on it would reject every object and manufacture
- * exactly the false zero this probe exists to escape.
- *
- * ⭐ Safety is unchanged in the part that matters: the detour still
- * DEREFERENCES NOTHING. It counts, records the pointer, and calls the original.
- * The worker re-checks the vptr later -- by which time the factory has written
- * it -- so the identity guarantee is deferred, not dropped.
- *
- * ⚠ We do NOT publish to the capture channel before the original runs: at that
- * moment the object's fields are uninitialised, and a worker poll landing in
- * between would inspect garbage and report it as a finding. Call through
- * first, then publish. */
 /* ⭐⭐⭐ THE TEXT SETTER -- setText(this [rcx], const char *s [rdx], ...).
  *
  * This is the target the previous six runs were groping for. It does not need
@@ -330,10 +144,6 @@ static void *hook_update(void *self, void *arg)
 typedef void *(*pfn_settext)(void *self, const char *s, int a, int b,
                              int c, int d);
 static pfn_settext g_real_settext_n[GT_SETTEXT_COUNT];   /* the four reals */
-/* ⭐ Per-overload counts. One number per hook, so the log names WHICH of the
- * four the shell uses instead of leaving it to another run to find out. The
- * previous run could not answer that, because only one of four was hooked. */
-static volatile LONG g_settext_each[GT_SETTEXT_COUNT];
 
 
 /* Called by the hook for every string set on one of our objects. ⚠ Runs on the
@@ -385,7 +195,7 @@ static void *settext_body(int which, pfn_settext real, void *self,
                           const char *s, int a, int b, int c, int d)
 {
     InterlockedIncrement(&g_settext_calls);
-    InterlockedIncrement(&g_settext_each[which]);
+    (void)which;
 
     /* Identify the object before trusting `s`. Two layers, as everywhere in
      * this file: ask the memory manager, then guard the read.
@@ -416,34 +226,6 @@ static void *settext_body(int which, pfn_settext real, void *self,
             if (!f2) {
                 buf[run < sizeof(buf) ? run : sizeof(buf) - 1] = '\0';
 
-                /* ⛔⛔ A SEQ-BRACKET IS THE WRONG TOOL AT THIS FREQUENCY, and
-                 * the first live run proved it: the setter fires ~650 times a
-                 * SECOND (167,081 calls in ~4 minutes), while the worker polls
-                 * every 100 ms. The sequence therefore advanced by hundreds
-                 * between polls and the reader almost always sampled it
-                 * mid-write (odd), so it discarded every snapshot. 616 strings
-                 * were captured and NOT ONE was ever logged.
-                 *
-                 * ⭐ The bracket works for menu_cursor because that channel
-                 * ticks a few times per keypress. Copying a pattern across a
-                 * frequency difference of four orders of magnitude is what
-                 * broke it. A publisher this hot needs a lock the reader can
-                 * actually win, not an optimistic retry.
-                 *
-                 * So: a one-slot mailbox with a claim flag. The hook fills it
-                 * only when it is EMPTY and never blocks; the worker drains it.
-                 * Dropping intermediate strings is correct here -- the same
-                 * label is set hundreds of times a second and we want distinct
-                 * sightings, not a transcript. */
-                if (InterlockedCompareExchange(&g_text_busy, 1, 0) == 0) {
-                    g_text_self = self;
-                    strncpy(g_text_buf, buf, sizeof(g_text_buf) - 1);
-                    g_text_buf[sizeof(g_text_buf) - 1] = 0;
-                    /* Publish LAST: the reader tests this, so it must not see
-                     * a full flag over a half-written buffer. */
-                    InterlockedExchange(&g_text_ready, 1);
-                    InterlockedExchange(&g_text_busy, 0);
-                }
                 InterlockedIncrement(&g_with_text);
 
                 /* ⭐⭐⭐ The speech slots. See their declaration. */
@@ -539,7 +321,6 @@ static void *settext_body(int which, pfn_settext real, void *self,
                         g_inst[victim].sets = 0;
                         g_inst[victim].text[0] = 0;
                         i = victim;
-                        InterlockedIncrement(&g_inst_evicted);
                     }
                     if (i < GT_INST_MAX && g_inst[i].obj == self) {
                         memcpy(g_inst[i].text, buf, GT_TEXT_MAX - 1);
@@ -584,247 +365,11 @@ static const char *const GT_SETTEXT_NAMES[GT_SETTEXT_COUNT] = {
     "cGUIObjMessage.25", "cGUIObjMessage.26"
 };
 
-static void *hook_ctor(void *self)
-{
-    InterlockedIncrement(&g_ctors);
 
-    void *r = g_real_ctor(self);
-
-    /* ⭐⭐ REMEMBER IT FOR LATER, don't just publish it once.
-     *
-     * ⛔ THE TIMING TRAP, and the reason the first ctor run found no text: at
-     * ctor exit the object is CONSTRUCTED BUT EMPTY. The ctor itself zeroes
-     * +0x1f8 and +0x200 -- the very fields we are hunting. Inspecting at
-     * capture time is guaranteed to find nothing, and would produce a
-     * confident "no text at any offset" about objects that simply had not been
-     * filled yet.
-     *
-     * So keep a small ring of live instances and let the WORKER re-read them on
-     * later polls, by which time the shell has assigned their labels. The ring
-     * is fixed-size and overwrites oldest-first: bounded work, no allocation,
-     * and nothing to free on the game's thread.
-     *
-     * ⚠ Storing a pointer is not keeping the object alive. A GUI object is
-     * freed on a screen change, so every later read re-validates the pointer
-     * and the vptr -- which is exactly what caught the freed-and-reallocated
-     * object in run 4. */
-    LONG slot = InterlockedIncrement(&g_ring_next) - 1;
-    g_ring[(SIZE_T)slot % GT_RING_SIZE] = self;
-
-    InterlockedIncrement(&g_seq);
-    g_last_self   = self;
-    g_last_caller = __builtin_return_address(0);
-    InterlockedIncrement(&g_seq);
-
-    return r;
-}
-
-/* --- the inspector -------------------------------------------------------
- *
- * Given the bytes of one instance, say where the string is.
- *
- * ⭐⭐ IT REPORTS WHAT IT FOUND, AND SEPARATELY WHETHER IT CONCLUDED ANYTHING.
- * "no conclusion" is -1, a distinct return value -- not offset 0, and not an
- * all-zero struct. Those must never look alike (memory:
- * inconclusive-must-be-a-return-value).
- *
- * ⚠ The two candidate offsets are checked FIRST and named as candidates, but
- * they get no special authority: a candidate that does not resolve to text
- * loses to any other offset that does. The offline accessors made them worth
- * looking at; only the live bytes decide.
- *
- * `resolve` turns a pointer field's value into readable bytes. In the game it
- * is a guarded read of foreign memory; in a test it reads the harness's own
- * buffer. Passing it in is what lets the SHIPPING inspector run in the test
- * without the test re-deriving what the inspector does. */
-typedef SIZE_T (*pfn_resolve)(void *ctx, ULONGLONG addr, char *out, SIZE_T max);
-
-/* Does this look like text a human would read? Deliberately strict: a run of
- * printable ASCII, at least 2 characters, NUL-terminated within the window.
- *
- * ⚠ Strictness here is safety, not taste. A loose test turns every pointer to
- * arbitrary bytes into a "string" and buries the real field in noise -- and
- * this project has twice mistaken a 4-byte coincidence for evidence. */
-static BOOL looks_like_text(const char *s, SIZE_T n, int *out_len)
-{
-    SIZE_T i = 0;
-    while (i < n && s[i] != '\0') {
-        unsigned char c = (unsigned char)s[i];
-        if (c < 0x20 || c > 0x7e)
-            return FALSE;
-        i++;
-    }
-    if (i < 2 || i >= n)        /* too short, or no terminator in the window */
-        return FALSE;
-    if (out_len)
-        *out_len = (int)i;
-    return TRUE;
-}
-
-/* UTF-16 is the other real possibility: the shell is a Japanese-authored
- * engine and the GMD holds UTF-8, but a widened copy in the element would be
- * unsurprising. Checked explicitly rather than assumed absent. */
-static BOOL looks_like_wide_text(const char *s, SIZE_T n, int *out_len)
-{
-    SIZE_T i = 0;
-    while (i + 1 < n) {
-        unsigned char lo = (unsigned char)s[i], hi = (unsigned char)s[i + 1];
-        if (lo == 0 && hi == 0)
-            break;
-        if (hi != 0)            /* non-Latin-1: stop claiming, stay strict */
-            return FALSE;
-        if (lo < 0x20 || lo > 0x7e)
-            return FALSE;
-        i += 2;
-    }
-    if (i < 4 || i + 1 >= n)
-        return FALSE;
-    if (out_len)
-        *out_len = (int)(i / 2);
-    return TRUE;
-}
-
-/* The shared inspector body. Returns TRUE if it examined the whole object;
- * *text_offset gets the winning offset or -1.
- *
- * ⭐⭐ IT PRINTS A POSITIVE COUNT OF WHAT IT EXAMINED. "0 candidates" from a
- * sweep that examined 0 fields and "0 candidates" from one that examined 64
- * are completely different findings, and a log that cannot tell them apart is
- * how "0 failed" gets read as "0 checked". */
-static BOOL inspect_body(const void *obj, SIZE_T len,
-                         pfn_resolve resolve, void *ctx,
-                         int *text_offset, BOOL log_it)
-{
-    const unsigned char *b = (const unsigned char *)obj;
-    int    best        = -1;
-    int    best_len    = 0;
-    BOOL   best_wide   = FALSE;
-    BOOL   best_is_cand = FALSE;
-    int    examined    = 0;      /* pointer-shaped fields actually resolved */
-    int    hits        = 0;
-
-    if (text_offset)
-        *text_offset = -1;
-    if (len < 8)
-        return FALSE;
-
-    for (SIZE_T off = 0; off + 8 <= len; off += 8) {
-        ULONGLONG v;
-        memcpy(&v, b + off, 8);
-
-        /* A pointer field worth resolving. Zero and small integers are not
-         * addresses; neither is anything above the user-mode ceiling. */
-        if (v < 0x10000 || v > 0x7fffffffffffULL)
-            continue;
-
-        char buf[128];
-        SIZE_T got = resolve(ctx, v, buf, sizeof(buf));
-        examined++;
-        if (got == 0)
-            continue;
-
-        int  slen = 0;
-        BOOL wide = FALSE;
-        if (looks_like_text(buf, got, &slen)) {
-            wide = FALSE;
-        } else if (looks_like_wide_text(buf, got, &slen)) {
-            wide = TRUE;
-        } else {
-            continue;
-        }
-
-        hits++;
-        BOOL is_cand = (off == GT_CAND_A || off == GT_CAND_B);
-        if (log_it)
-            log_line("gt:   +0x%03x -> 0x%llx  %s\"%.60s\" (%d chars)%s",
-                     (unsigned)off, v, wide ? "L" : "", buf, slen,
-                     is_cand ? "   <- OFFLINE CANDIDATE" : "");
-
-        /* ⭐ A candidate offset wins ties, but never beats a longer string at
-         * another offset. The offline accessors earned these two offsets a
-         * look, not a verdict. */
-        if (best < 0 ||
-            (is_cand && !best_is_cand && slen >= best_len) ||
-            (slen > best_len && (is_cand || !best_is_cand))) {
-            best = (int)off; best_len = slen;
-            best_wide = wide; best_is_cand = is_cand;
-        }
-    }
-
-    /* Also look for the string stored INLINE rather than behind a pointer --
-     * a fixed char array in the object is just as likely as a pointer, and a
-     * sweep that only followed pointers would miss it completely. */
-    for (SIZE_T off = 0; off + 4 <= len; off += 4) {
-        int slen = 0;
-        if (looks_like_text((const char *)b + off, len - off, &slen) &&
-            slen >= 3) {
-            if (log_it)
-                log_line("gt:   +0x%03x INLINE \"%.60s\" (%d chars)",
-                         (unsigned)off, (const char *)b + off, slen);
-            hits++;
-            if (best < 0) { best = (int)off; best_len = slen; }
-            /* Skip past what we just read, so one string is not reported
-             * again at every offset inside itself. */
-            off += (SIZE_T)slen & ~3u;
-        }
-    }
-
-    if (log_it)
-        log_line("gt: examined %d pointer-shaped field(s) in %u bytes; "
-                 "%d resolved to text; conclusion: %s",
-                 examined, (unsigned)len, hits,
-                 best < 0 ? "NONE -- no offset holds readable text"
-                          : "see the winning offset below");
-    if (log_it && best >= 0)
-        log_line("gt: ⭐ best candidate is +0x%03x (%s%d chars)%s",
-                 (unsigned)best, best_wide ? "wide, " : "", best_len,
-                 best_is_cand ? " -- and it is one of the two offsets the "
-                                "offline accessors pointed at"
-                              : " -- ⚠ NOT one of the offline candidates");
-
-    if (text_offset)
-        *text_offset = best;
-    return TRUE;
-}
-
-/* --- resolving a pointer in the live game -------------------------------- */
-
-/* ⚠⚠ EVERY read is VirtualQuery-checked and guarded, EVERY time. A GUI object
- * is freed when its screen changes; a pointer that passed a check a moment ago
- * is not a pointer that is still valid. Caching a check here would be exactly
- * the mistake that killed the game once already. */
-/* ⚠ Now referenced only by the test seam: the shipping code no longer searches
- * an object for its string, because setText hands it to us. Kept because
- * gt_test_inspect() still exercises the inspector, and because if a FUTURE
- * class has to be cracked the same way, this is the machinery to reuse -- with
- * the caveat that six runs showed searching is the slow route and finding the
- * writer is the fast one. */
-__attribute__((unused))
-static SIZE_T resolve_live(void *ctx, ULONGLONG addr, char *out, SIZE_T max)
-{
-    (void)ctx;
-    const void *p = (const void *)(ULONG_PTR)addr;
-
-    SIZE_T run = mem_readable_run(p, max);
-    if (run == 0)
-        return 0;
-    if (run > max)
-        run = max;
-
-    /* ⚠ mem_copy is itself guarded, but count a fault so a partial sweep can
-     * never be reported as a complete one. A scan that says "found nothing"
-     * while faults are nonzero was a PARTIAL scan and must say so. */
-    if (!mem_copy(out, p, run)) {
-        InterlockedIncrement(&g_faults);
-        return 0;
-    }
-    return run;
-}
 
 void gt_note_focus_move(void)
 {
     InterlockedIncrement(&g_move_seq);
-    InterlockedIncrement(&g_move_notifications);
 }
 
 /* See the declaration of g_focus_test_mode above for why this exists. */
@@ -1095,9 +640,6 @@ BOOL gt_item_at_position(int position, int total, gt_cand_fn match, void *ctx,
      * the Nth candidate; more means another screen's objects are mixed in.
      * Either way the ordering is not this screen's, so refuse. */
     if (n_cand != total) {
-        if (n_cand)
-            log_line("gt: position %d of %d -- %d candidate object(s), "
-                     "count MISMATCH, naming none.", position, total, n_cand);
         InterlockedExchange(&g_inst_busy, 0);
         return FALSE;
     }
@@ -1132,9 +674,6 @@ BOOL gt_item_at_position(int position, int total, gt_cand_fn match, void *ctx,
             float a = by_x ? cand[i].x     : cand[i].y;
             float b = by_x ? cand[i - 1].x : cand[i - 1].y;
             if (a == b) {
-                log_line("gt: position %d of %d -- two objects share a "
-                         "coordinate, order is UNDEFINED, naming none.",
-                         position, total);
                 InterlockedExchange(&g_inst_busy, 0);
                 return FALSE;
             }
@@ -1165,196 +704,17 @@ BOOL gt_item_at_position(int position, int total, gt_cand_fn match, void *ctx,
  * The prologue is re-checked here at runtime because the exe is Enigma-packed
  * and these addresses hold ciphertext until unpack completes; hooking early
  * would patch encrypted bytes. */
-/* ⛔⛔ THREE TARGETS NOW SHARE THIS SHAPE AND DIFFER ONLY IN THE FRAME SIZE:
- * `push rbx; sub rsp,N`. Reusing one constant across two of them already cost
- * a run (0x20 vs 0x30), and correcting the vtable then changed this one from
- * 0x30 to 0x20 as well. So each target gets its OWN bytes, spelled out, and
- * case 9c pins them against the dump.
- *
- * ⭐ The general lesson: a prologue constant belongs to an ADDRESS, not to a
- * shape. Two functions starting with the same two instructions are still two
- * functions. */
-static const BYTE GT_PROLOGUE[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20 };
-
-/* ⛔⛔ THE CTOR NEEDS ITS OWN. It is `push rbx; sub rsp,0x20` -- the SAME shape
- * as the update method but a different frame size, so the last byte is 0x20,
- * not 0x30.
- *
- * The first version reused GT_PROLOGUE for both, and the ctor hook silently
- * declined to install for exactly that one byte. It cost a run. ⭐ It cost
- * only ONE run because the refusal was loud and the stats carried
- * `ctor_hooked`, so the log said "this zero measures nothing" instead of
- * "0 constructed" -- the difference between a wasted run and a wrong
- * conclusion. Two functions never share a prologue constant just because they
- * start with the same two instructions. */
-static const BYTE GT_CTOR_PROLOGUE[] = { 0x40, 0x53, 0x48, 0x83, 0xec, 0x20 };
-
-static BOOL check_target(void)
-{
-    void *p = (void *)(ULONG_PTR)GT_UPDATE_ADDR;
-
-    MEMORY_BASIC_INFORMATION mbi;
-    if (VirtualQuery(p, &mbi, sizeof(mbi)) != sizeof(mbi) ||
-        mbi.State != MEM_COMMIT ||
-        !(mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |
-                         PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
-        log_line("gt: 0x%llx is not committed executable memory -- REFUSING "
-                 "to hook. Nothing was written.", GT_UPDATE_ADDR);
-        g_why = GT_INSTALL_BAD_PROTECT;
-        return FALSE;
-    }
-
-    BYTE got[sizeof(GT_PROLOGUE)];
-    if (!mem_copy(got, p, sizeof(got)) ||
-        memcmp(got, GT_PROLOGUE, sizeof(got)) != 0) {
-        log_line("gt: the bytes at 0x%llx are not the expected prologue "
-                 "(%02x %02x %02x %02x %02x) -- the offline model does NOT "
-                 "match this build. REFUSING.",
-                 GT_UPDATE_ADDR, got[0], got[1], got[2], got[3], got[4]);
-        g_why = GT_INSTALL_BAD_PROLOGUE;
-        return FALSE;
-    }
-
-    /* ⭐⭐ THE UNIQUENESS CLAIM, RE-CHECKED IN THIS PROCESS. The whole reason
-     * no type check is needed in the detour is that this function address sits
-     * in exactly one vtable slot -- cGUIObjText's. That was established from a
-     * dump. Confirm the half of it we can confirm cheaply here: the class's
-     * own vtable really does hold this address in the expected slot. If the
-     * build moved, we would otherwise hook something and attribute its
-     * instances to the wrong class. */
-    /* ⭐ Checked against the INSTANCE vtable -- the one an object actually
-     * carries, and the one the detour's filter tests. The DTI's descriptor
-     * vtable (0x141056350) is a different, two-slot table; confusing the two
-     * is half of what went wrong in the first four runs. */
-    ULONGLONG slot = 0;
-    const void *sp = (const void *)(ULONG_PTR)
-                     (GT_VTABLE_ADDR + GT_VTABLE_SLOT * 8);
-    if (!mem_copy(&slot, sp, sizeof(slot)) || slot != GT_UPDATE_ADDR) {
-        log_line("gt: cGUIObjText's instance vtable slot %d holds 0x%llx, not "
-                 "the "
-                 "expected 0x%llx -- the class layout does not match the "
-                 "offline model. REFUSING.",
-                 GT_VTABLE_SLOT, slot, GT_UPDATE_ADDR);
-        g_why = GT_INSTALL_BAD_VTABLE;
-        return FALSE;
-    }
-    return TRUE;
-}
 
 BOOL gt_install(void)
 {
     if (g_installed)
         return TRUE;
 
-    /* ⛔⛔ THE DEPENDENCY WAS INVERTED, AND IT COST A RUN.
-     *
-     * The CTOR probe is the load-bearing hook: it is what proved the class is
-     * instantiated (36 objects) and it is what captures the instances we
-     * inspect. The update hook is now OPTIONAL -- five runs established that no
-     * slot of this vtable is a usable per-frame method, and we no longer need
-     * one.
-     *
-     * But install() checked the update target FIRST and returned FALSE on
-     * mismatch, so when GT_VTABLE_ADDR was corrected to the real instance
-     * vtable (0x141056b40) and GT_UPDATE_ADDR still named a slot of the OLD
-     * one, the whole module refused to install -- ctor probe included. The run
-     * produced nothing.
-     *
-     * ⭐ The guard was right to refuse: slot 13 of the new vtable is
-     * 0x1402fd6a0, not 0x1402fd6d0, and hooking the stale address would have
-     * patched a function belonging to another class. The bug was that a
-     * FAILED OPTIONAL check aborted a MANDATORY one. Order the install by what
-     * it depends on, not by what was written first. */
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {
         log_line("gt: MH_Initialize failed (%d).", (int)st);
         g_why = GT_INSTALL_MINHOOK_FAILED;
         return FALSE;
-    }
-
-    /* The update hook: attempted, never required. */
-    void *t = (void *)(ULONG_PTR)GT_UPDATE_ADDR;
-    if (!check_target()) {
-        log_line("gt: ⚠ the update-method hook was NOT installed (see above). "
-                 "That is survivable: it has never fired in five runs, and the "
-                 "ctor probe below is what actually captures instances.");
-        t = NULL;
-    } else {
-        log_line("gt: identity CONFIRMED -- 0x%llx carries the expected "
-                 "prologue and sits in the instance vtable's slot %d.",
-                 GT_UPDATE_ADDR, GT_VTABLE_SLOT);
-    }
-    if (t && MH_CreateHook(t, (void *)&hook_update,
-                      (void **)&g_real_update) != MH_OK) {
-        log_line("gt: ⚠ MH_CreateHook failed for the update method; "
-                 "continuing without it.");
-        t = NULL;
-    }
-    if (t && MH_EnableHook(t) != MH_OK) {
-        log_line("gt: ⚠ MH_EnableHook failed for the update method; "
-                 "continuing without it.");
-        MH_RemoveHook(t);
-        g_real_update = NULL;
-    }
-
-    /* ⭐⭐ The CONSTRUCTOR hook -- the birth probe, and THE hook this module
-     * now rests on. It proved the class is instantiated (36 objects in the
-     * 17:19 run) and it is what captures the instances the worker inspects.
-     *
-     * ⚠ If THIS fails, the module has nothing: no construction count and no
-     * instances. Unlike the update hook above, a failure here is worth
-     * reporting as a failed install -- see below. */
-    void *c = (void *)(ULONG_PTR)GT_CTOR_ADDR;
-
-    /* ⭐ The ctor gets the SAME protection guard as the update target. It was
-     * missing, and the omission was only visible because case 10 asserts WHICH
-     * layer refuses: with the game unmapped, install fell through to MinHook
-     * (reason 5) instead of reporting BAD_PROTECT (reason 2). A bare
-     * "install failed" assertion would have shown nothing.
-     *
-     * ⚠ This is the guard that matters most for the ctor: it is now the
-     * load-bearing hook, so patching a bad address here breaks everything. */
-    MEMORY_BASIC_INFORMATION cmbi;
-    if (VirtualQuery(c, &cmbi, sizeof(cmbi)) != sizeof(cmbi) ||
-        cmbi.State != MEM_COMMIT ||
-        !(cmbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ |
-                          PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY))) {
-        log_line("gt: the ctor at 0x%llx is not committed executable memory -- "
-                 "REFUSING to hook. Nothing was written.", GT_CTOR_ADDR);
-        g_why = GT_INSTALL_BAD_PROTECT;
-        return FALSE;
-    }
-
-    BYTE cpro[sizeof(GT_CTOR_PROLOGUE)];
-    if (!mem_copy(cpro, c, sizeof(cpro)) ||
-        memcmp(cpro, GT_CTOR_PROLOGUE, sizeof(cpro)) != 0) {
-        /* ⭐ PRINT WHAT WE SAW, not just that it mismatched. The first version
-         * of this line said only "does not carry the expected prologue", and
-         * the cause was a single byte (0x20 vs 0x30) that the message could
-         * have shown. A refusal that does not say what it saw makes the reader
-         * re-derive the disassembly to find a one-byte bug. */
-        log_line("gt: ⚠ the ctor at 0x%llx carries %02x %02x %02x %02x %02x "
-                 "%02x, not the expected %02x %02x %02x %02x %02x %02x -- NOT "
-                 "hooking it. The construction count will be absent, so a zero "
-                 "update count cannot be told apart from 'no objects exist'.",
-                 GT_CTOR_ADDR,
-                 cpro[0], cpro[1], cpro[2], cpro[3], cpro[4], cpro[5],
-                 GT_CTOR_PROLOGUE[0], GT_CTOR_PROLOGUE[1], GT_CTOR_PROLOGUE[2],
-                 GT_CTOR_PROLOGUE[3], GT_CTOR_PROLOGUE[4],
-                 GT_CTOR_PROLOGUE[5]);
-    } else if (MH_CreateHook(c, (void *)&hook_ctor,
-                             (void **)&g_real_ctor) != MH_OK ||
-               MH_EnableHook(c) != MH_OK) {
-        MH_RemoveHook(c);
-        g_real_ctor = NULL;
-        log_line("gt: ⚠ could not hook the ctor at 0x%llx; construction count "
-                 "will be absent.", GT_CTOR_ADDR);
-    } else {
-        log_line("gt: hooked the cGUIObjText CONSTRUCTOR at 0x%llx. It has "
-                 "exactly ONE caller (the factory 0x%llx), so this counts "
-                 "EVERY object of this class that is ever built -- which is "
-                 "what tells a wrong hook target apart from a class the shell "
-                 "never instantiates.", GT_CTOR_ADDR, GT_FACTORY_ADDR);
     }
 
     /* ⭐⭐⭐ THE TEXT SETTER -- the hook this module now exists for.
@@ -1366,7 +726,7 @@ BOOL gt_install(void)
      * four write +0xd0 and share this prologue; two belong to cGUIObjText and
      * two to cGUIObjMessage. Hooking one and guessing is what cost that run. */
     static const BYTE SETTEXT_PROLOGUE[] = { 0x48, 0x89, 0x5c, 0x24, 0x08 };
-    int settext_installed = 0;
+    int settext_installed = 0, bad_protect = 0, bad_prologue = 0;
     for (int i = 0; i < GT_SETTEXT_COUNT; i++) {
         void *x = (void *)(ULONG_PTR)GT_SETTEXT_ADDRS[i];
         MEMORY_BASIC_INFORMATION xmbi;
@@ -1379,6 +739,7 @@ BOOL gt_install(void)
                               PAGE_EXECUTE_WRITECOPY))) {
             log_line("gt: ⚠ %s at 0x%llx is not committed executable memory -- "
                      "skipped.", GT_SETTEXT_NAMES[i], GT_SETTEXT_ADDRS[i]);
+            bad_protect++;
             continue;
         }
         if (!mem_copy(xpro, x, sizeof(xpro)) ||
@@ -1390,6 +751,7 @@ BOOL gt_install(void)
                      SETTEXT_PROLOGUE[0], SETTEXT_PROLOGUE[1],
                      SETTEXT_PROLOGUE[2], SETTEXT_PROLOGUE[3],
                      SETTEXT_PROLOGUE[4]);
+            bad_prologue++;
             continue;
         }
         if (MH_CreateHook(x, GT_SETTEXT_HOOKS[i],
@@ -1409,37 +771,15 @@ BOOL gt_install(void)
     if (settext_installed == 0) {
         log_line("gt: ⛔ none of the %d setText overloads could be hooked.",
                  GT_SETTEXT_COUNT);
-        g_why = GT_INSTALL_MINHOOK_FAILED;
+        /* Name the layer that refused: nothing is written before these. */
+        g_why = bad_protect == GT_SETTEXT_COUNT ? GT_INSTALL_BAD_PROTECT :
+                bad_prologue ? GT_INSTALL_BAD_PROLOGUE : GT_INSTALL_MINHOOK_FAILED;
         return FALSE;
     }
-    log_line("gt: hooked %d of %d setText overloads (cGUIObjText slots 25/26, "
-             "cGUIObjMessage slots 25/26). Each carries its own counter, so "
-             "the log will name WHICH one the shell uses.%s",
-             settext_installed, GT_SETTEXT_COUNT,
-             settext_installed < GT_SETTEXT_COUNT
-                 ? "  ⚠ PARTIAL -- a zero from a skipped overload measures "
-                   "nothing."
-                 : "");
 
-    /* ⭐ The ctor is the one that must work. Without it there is no census and
-     * no instances, so reporting a successful install would be a lie that
-     * produces a silent, uninterpretable run -- exactly what this project's
-     * rule about "could not measure" exists to prevent. */
-    if (!g_real_ctor) {
-        if (t) { MH_DisableHook(t); MH_RemoveHook(t); g_real_update = NULL; }
-        log_line("gt: ⛔ the ctor probe could not be installed, so this module "
-                 "has no way to reach an instance. Reporting FAILURE rather "
-                 "than a run that would look quiet and mean nothing.");
-        g_why = GT_INSTALL_MINHOOK_FAILED;
-        return FALSE;
-    }
 
     g_installed = TRUE;
     g_why = GT_INSTALL_OK;
-    log_line("gt: ready -- ctor probe live%s. Detours DEREFERENCE NOTHING "
-             "beyond a single guarded vptr read; all inspection happens on the "
-             "worker thread under the fault guard.",
-             t ? " and update hook installed" : " (update hook absent)");
     return TRUE;
 }
 
@@ -1447,20 +787,6 @@ void gt_remove(void)
 {
     if (!g_installed)
         return;
-    void *t = (void *)(ULONG_PTR)GT_UPDATE_ADDR;
-    MH_DisableHook(t);
-    MH_RemoveHook(t);
-
-    /* ⚠ Only if it was actually installed. g_real_ctor is the record of that:
-     * the ctor hook is allowed to fail without failing the install, so
-     * unhooking unconditionally would ask MinHook to remove a hook that was
-     * never created. */
-    if (g_real_ctor) {
-        void *c = (void *)(ULONG_PTR)GT_CTOR_ADDR;
-        MH_DisableHook(c);
-        MH_RemoveHook(c);
-        g_real_ctor = NULL;
-    }
     for (int i = 0; i < GT_SETTEXT_COUNT; i++) {
         if (!g_real_settext_n[i])
             continue;
@@ -1471,26 +797,16 @@ void gt_remove(void)
     }
 
     g_installed = FALSE;
-    log_line("gt: hooks removed.");
 }
 
 void gt_get_stats(gt_stats *out)
 {
     memset(out, 0, sizeof(*out));
-    out->installed = g_installed;
-    out->calls     = InterlockedCompareExchange(&g_calls, 0, 0);
-    out->distinct  = InterlockedCompareExchange(&g_distinct, 0, 0);
-    out->faults    = InterlockedCompareExchange(&g_faults, 0, 0);
-    out->wrong_class = InterlockedCompareExchange(&g_wrong_class, 0, 0);
-    out->other_class = InterlockedCompareExchange(&g_other_class, 0, 0);
-    out->ours        = InterlockedCompareExchange(&g_ours, 0, 0);
-    out->ctors       = InterlockedCompareExchange(&g_ctors, 0, 0);
-    out->ctor_hooked = (g_real_ctor != NULL);
-    out->with_text   = InterlockedCompareExchange(&g_with_text, 0, 0);
+    out->installed     = g_installed;
+    out->faults        = InterlockedCompareExchange(&g_faults, 0, 0);
+    out->other_class   = InterlockedCompareExchange(&g_other_class, 0, 0);
+    out->with_text     = InterlockedCompareExchange(&g_with_text, 0, 0);
     out->settext_calls = InterlockedCompareExchange(&g_settext_calls, 0, 0);
-    for (int i = 0; i < GT_SETTEXT_COUNT; i++)
-        out->settext_each[i] =
-            InterlockedCompareExchange(&g_settext_each[i], 0, 0);
 }
 
 /* --- test seams ----------------------------------------------------------
@@ -1501,40 +817,6 @@ void gt_get_stats(gt_stats *out)
  * shipped that mistake twice. */
 static void *g_sim_ret;
 
-static void *fake_original(void *self, void *arg)
-{
-    (void)self; (void)arg;
-    return g_sim_ret;
-}
-
-void *gt_test_body(void *self, void *arg)
-{
-    /* A distinctive value the test can recognise, so "passed through" is
-     * provable rather than merely plausible. */
-    g_sim_ret = (void *)(ULONG_PTR)0xABCDEF0012345678ULL;
-    return detour_body(fake_original, self, arg, (void *)0x140001234ULL);
-}
-
-void *gt_test_last_captured(void)
-{
-    return g_last_self;
-}
-
-/* Expose the prologue constants so a test can pin them. `which`: 0 = the
- * update method, 1 = the ctor.
- *
- * ⭐ Returns the SHIPPING constants, not copies -- a test against a duplicate
- * of the values would pass while the values the install actually compares
- * against were wrong, which is precisely the bug this exists to catch. */
-const BYTE *gt_test_prologue(int which, int *len)
-{
-    if (which == 0) {
-        if (len) *len = (int)sizeof(GT_PROLOGUE);
-        return GT_PROLOGUE;
-    }
-    if (len) *len = (int)sizeof(GT_CTOR_PROLOGUE);
-    return GT_CTOR_PROLOGUE;
-}
 
 /* The stand-in "original" ctor. ⛔ It returns a value the TEST recognises
  * rather than computing a plausible one -- a stand-in that re-derives what the
@@ -1549,11 +831,6 @@ static void *fake_settext(void *self, const char *s, int a, int b, int c, int d)
     return g_sim_ret;
 }
 
-static void *fake_ctor(void *self)
-{
-    (void)self;
-    return g_sim_ret;
-}
 
 void *gt_test_settext_body(void *self, const char *s, char *out, int outlen)
 {
@@ -1567,70 +844,12 @@ void *gt_test_settext_body(void *self, const char *s, char *out, int outlen)
     void *r = settext_body(1, g_real_settext_n[1], self, s, 1, 2, 3, 4);
     g_real_settext_n[1] = saved;
     if (out && outlen > 0) {
-        strncpy(out, g_text_buf, (size_t)outlen - 1);
+        strncpy(out, g_prev_text, (size_t)outlen - 1);
         out[outlen - 1] = 0;
     }
     return r;
 }
 
-BOOL gt_test_take_text(char *out, int outlen)
-{
-    if (InterlockedCompareExchange(&g_text_ready, 0, 1) != 1)
-        return FALSE;
-    /* ⚠ Bounded, for the same reason as the shipping reader above: a test that
-     * hangs looks exactly like a test that is slow, and one already did. */
-    int spins = 0;
-    while (InterlockedCompareExchange(&g_text_busy, 1, 0) != 0) {
-        if (++spins > 1000) {
-            InterlockedExchange(&g_text_ready, 1);
-            return FALSE;
-        }
-    }
-    if (out && outlen > 0) {
-        strncpy(out, g_text_buf, (size_t)outlen - 1);
-        out[outlen - 1] = 0;
-    }
-    InterlockedExchange(&g_text_busy, 0);
-    return TRUE;
-}
-
-void *gt_test_ctor_body(void *self)
-{
-    g_sim_ret = (void *)(ULONG_PTR)0xC0FFEE0011223344ULL;
-    pfn_ctor saved = g_real_ctor;
-    g_real_ctor = fake_ctor;
-    void *r = hook_ctor(self);
-    g_real_ctor = saved;
-    return r;
-}
-
-/* Resolve a pointer inside the harness's own buffer. The test builds an object
- * whose "pointer" fields hold addresses within a buffer it owns, so the
- * SHIPPING inspector walks real pointer fields without touching foreign
- * memory. */
-typedef struct { const unsigned char *base; ULONGLONG lo, hi; } test_ctx;
-
-static SIZE_T resolve_test(void *ctx, ULONGLONG addr, char *out, SIZE_T max)
-{
-    test_ctx *t = (test_ctx *)ctx;
-    if (addr < t->lo || addr >= t->hi)
-        return 0;
-    SIZE_T avail = (SIZE_T)(t->hi - addr);
-    if (avail > max) avail = max;
-    memcpy(out, t->base + (addr - t->lo), avail);
-    return avail;
-}
-
-BOOL gt_test_inspect(const void *buf, SIZE_T len, int *text_offset)
-{
-    /* The harness's buffer stands in for the process's address space: a
-     * pointer field holding `lo + k` resolves to byte k of the buffer. */
-    test_ctx ctx;
-    ctx.base = (const unsigned char *)buf;
-    ctx.lo   = 0x100000ULL;
-    ctx.hi   = ctx.lo + len;
-    return inspect_body(buf, len, resolve_test, &ctx, text_offset, FALSE);
-}
 
 /* Test seams for the instance set. The table is static and object-keyed, so a
  * test must be able to ask "how many objects?" and "what does THIS one say?" --
@@ -1915,36 +1134,6 @@ BOOL gt_part_text(const void *screen, int part_id, int child,
     return FALSE;
 }
 
-void gt_part_dump_once(const void *screen, int part_id, const char *why)
-{
-    static struct { const void *s; int p; } seen[32];
-    static int nseen;
-    char t[GT_TEXT_MAX];
-    int shown = 0;
-
-    if ((!g_installed && !g_focus_test_mode) || !screen)
-        return;
-    for (int i = 0; i < nseen; i++)
-        if (seen[i].s == screen && seen[i].p == part_id)
-            return;
-    if (nseen >= 32)
-        return;
-    seen[nseen].s = screen; seen[nseen].p = part_id; nseen++;
-    for (int c = 0; c < 32; c++) {
-        void *o = part_child_obj(screen, part_id, c);
-        if (!o)
-            continue;
-        if (!obj_text(o, t, (int)sizeof t))
-            strcpy(t, "(no text recorded)");
-        log_line("gt: part %d on %p (%s) child %d = \"%.80s\"", part_id,
-                 screen, why ? why : "", c, t);
-        shown++;
-    }
-    if (!shown)
-        log_line("gt: part %d on %p (%s) -- no children found in the GUI "
-                 "tree.", part_id, screen, why ? why : "");
-}
-
 int gt_screen_texts(const void *screen, gt_cand_fn fn, void *ctx)
 {
     gt_widget w[GT_INST_MAX];
@@ -2005,61 +1194,6 @@ int gt_column_count(const void *screen, float x)
     n = widgets_of(screen, x, w, GT_INST_MAX);
     InterlockedExchange(&g_inst_busy, 0);
     return n;
-}
-
-void gt_column_dump(const void *screen, float x, int total)
-{
-    static struct { const void *screen; float x; int n, total; } seen[16];
-    static int nseen;
-    gt_widget w[GT_INST_MAX];
-    static char text[GT_INST_MAX][GT_TEXT_MAX];
-    static unsigned char bytes[GT_INST_MAX][GT_CLASS_SIZE];
-    BOOL ok[GT_INST_MAX];
-    int n;
-
-    if ((!g_installed && !g_focus_test_mode) || !screen)
-        return;
-    if (InterlockedCompareExchange(&g_inst_busy, 1, 0) != 0)
-        return;
-    n = widgets_of(screen, x, w, GT_INST_MAX);
-    for (int i = 0; i < n; i++) {
-        strncpy(text[i], w[i].text, GT_TEXT_MAX - 1);
-        text[i][GT_TEXT_MAX - 1] = 0;
-        /* mem_readable_run first, then the guarded copy (run_span_test C). */
-        ok[i] = mem_readable_run(w[i].obj, GT_CLASS_SIZE) >= GT_CLASS_SIZE &&
-                mem_copy(bytes[i], w[i].obj, GT_CLASS_SIZE);
-    }
-    InterlockedExchange(&g_inst_busy, 0);
-
-    /* Once per shape: a held key would otherwise write this every move. */
-    for (int i = 0; i < nseen; i++)
-        if (seen[i].screen == screen && seen[i].x == x && seen[i].n == n &&
-            seen[i].total == total)
-            return;
-    if (nseen < 16) {
-        seen[nseen].screen = screen; seen[nseen].x = x;
-        seen[nseen].n = n; seen[nseen].total = total;
-        nseen++;
-    } else {
-        return;
-    }
-
-    log_line("gt: column dump -- screen %p x=%.0f holds %d label(s), cursor says %d",
-             screen, (double)x, n, total);
-    for (int i = 0; i < n; i++) {
-        char hex[GT_CLASS_SIZE * 2 + 1];
-        if (ok[i])
-            for (int b = 0; b < GT_CLASS_SIZE; b++)
-                _snprintf(hex + 2 * b, 3, "%02x", bytes[i][b]);
-        else
-            strcpy(hex, "unreadable");
-        {
-            unsigned stamp = 0;
-            if (ok[i]) memcpy(&stamp, bytes[i] + GT_STAMP_OFF, sizeof stamp);
-            log_line("gt:   obj %p y=%.1f \"%s\" stamp %u bytes %s", w[i].obj,
-                     (double)w[i].y, text[i], stamp, hex);
-        }
-    }
 }
 
 static BOOL format_row(gt_widget *w, int n, const gt_widget *p, int np, int position,
@@ -2199,20 +1333,12 @@ static BOOL format_row(gt_widget *w, int n, const gt_widget *p, int np, int posi
 
 void gt_test_reset(void)
 {
-    g_calls = g_distinct = g_faults = g_wrong_class = 0;
-    g_other_class = g_ours = g_ctors = g_with_text = 0;
-    g_settext_calls = 0; g_text_ready = 0; g_text_busy = 0;
-    for (int i = 0; i < GT_SETTEXT_COUNT; i++) g_settext_each[i] = 0;
-    g_text_last[0] = 0;
-    g_text_self = NULL; g_text_buf[0] = 0;
-    g_ring_next = 0; g_sweep_at = 0;
-    for (int i = 0; i < GT_RING_SIZE; i++) g_ring[i] = NULL;
-    g_seq = 0; g_taken_seq = 0;
-    g_last_self = NULL; g_last_caller = NULL;
+    g_faults = g_other_class = g_with_text = 0;
+    g_settext_calls = 0;
     /* ⚠ The focus channel too. A case that inherits the previous case's
      * records would assert against evidence it did not produce -- and would
      * PASS while testing nothing, which is the worst shape of green. */
-    g_inst_count = 0; g_inst_evicted = 0; g_inst_busy = 0;
+    g_inst_count = 0; g_inst_busy = 0;
     for (int i = 0; i < GT_INST_MAX; i++) {
         g_inst[i].obj = NULL; g_inst[i].text[0] = 0;
         g_inst[i].move_seq = 0; g_inst[i].sets = 0;
@@ -2230,5 +1356,5 @@ void gt_test_reset(void)
     g_markup_text[0] = 0;
     g_markup_serial = 0;
     g_markup_taken_serial = 0;
-    g_move_seq = 0; g_move_notifications = 0;
+    g_move_seq = 0;
 }

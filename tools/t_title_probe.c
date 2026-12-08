@@ -18,6 +18,9 @@
 #define MSG_ENG  "PRESS <SIZE 80><ICON DECIDE></SIZE> TO START"
 #define MSG_FRE  "APPUYEZ SUR <SIZE 80><ICON DECIDE></SIZE> POUR COMMENCER"
 #define LIVE_FRE "<FONT 2>" MSG_FRE "</FONT>"
+/* What menu_speak_line() logs for a line it handed to the speech backend.
+ * The test process has no backend, so every line it speaks is refused. */
+#define SPOKE    "NOT SPOKEN (backend refused): "
 #define STRIP    "<SIZE 58><ICON DECIDE></SIZE>Confirm"
 
 static long log_size(void)
@@ -89,14 +92,14 @@ int main(void)
     before = log_size();
     menu_speak_check_title();
     menu_speak_check_title();
-    verdict(!log_tail_says(before, "title: spoke"),
+    verdict(!log_tail_says(before, SPOKE),
             "1. held, not spoken as [DECIDE], while the button name is unread");
 
     /* 2. Spoken once the name arrives, with no new setText. */
     gm_icon_game_name_set("DECIDE", "Enter");
     before = log_size();
     menu_speak_check_title();
-    verdict(log_tail_says(before, "title: spoke \"PRESS Enter TO START\""),
+    verdict(log_tail_says(before, SPOKE "\"PRESS Enter TO START\""),
             "2. spoken as PRESS Enter TO START once the name is read");
 
     /* 3. Not repeated on later polls. */
@@ -109,27 +112,41 @@ int main(void)
     set_text(STRIP);
     before = log_size();
     menu_speak_check_title();
-    verdict(!log_tail_says(before, "title: spoke"), "4. a button strip is not spoken");
+    verdict(!log_tail_says(before, SPOKE), "4. a button strip is not spoken");
 
-    /* 5. Returning to the title speaks it again. */
+    /* 5. Pressing confirm sets the same title again with nothing spoken in
+     * between (user 2026-12-08: heard twice, the second on confirm). Other
+     * text comes first: an identical setText never reaches the slot. */
+    set_text(STRIP);
     set_text(LIVE_ENG);
     before = log_size();
     menu_speak_check_title();
-    verdict(log_tail_says(before, "title: spoke"), "5. returning to the title speaks it again");
+    menu_speak_check_title();
+    verdict(!log_tail_says(before, SPOKE),
+            "5. the same title set again on confirm is not repeated");
+
+    /* 5b. Returning to the title after the menu spoke speaks it again. */
+    menu_speak_line("Main Menu");
+    set_text(STRIP);
+    set_text(LIVE_ENG);
+    before = log_size();
+    menu_speak_check_title();
+    verdict(log_tail_says(before, SPOKE "\"PRESS Enter TO START\""),
+            "5b. returning to the title from the menu speaks it again");
 
     /* 6. Matched from the live table, so another language works. */
     if (!plant_table(MSG_FRE)) { printf("FATAL  could not plant the table\n"); return 1; }
     set_text(LIVE_FRE);
     before = log_size();
     menu_speak_check_title();
-    verdict(log_tail_says(before, "title: spoke \"APPUYEZ SUR Enter POUR COMMENCER\""),
+    verdict(log_tail_says(before, SPOKE "\"APPUYEZ SUR Enter POUR COMMENCER\""),
             "6. a French table's title is matched and spoken");
 
     /* 7. The English title against a French table is not ours. */
     set_text(LIVE_ENG);
     before = log_size();
     menu_speak_check_title();
-    verdict(!log_tail_says(before, "title: spoke"),
+    verdict(!log_tail_says(before, SPOKE),
             "7. text not in the current table is not spoken");
 
     printf(bad ? "\nFAILED\n" : "\nall cases passed\n");

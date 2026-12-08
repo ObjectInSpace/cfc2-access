@@ -45,7 +45,6 @@ BOOL mjus_text_install(void)
         return FALSE;
     }
     InterlockedExchange(&g_installed, 1);
-    log_line("mjus-text: hooked the text draw at 0x%llx", MJUS_TEXT_FN);
     return TRUE;
 }
 

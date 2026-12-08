@@ -199,13 +199,7 @@ void mjus_select_observe(const mjus_select_sample *s, ULONGLONG root, unsigned r
     mjus_selection_copy(s, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("mjus-select: accepted side=%u id=%u", p + 1, choices[p].value);
-    if (accepted & (1u << MJUS_MENU_OWNER))
-        log_line("mjus-select: accepted %s %u",
-                 choices[MJUS_MENU_OWNER].kind == MJUS_KIND_MODE ? "mode" : "school",
-                 choices[MJUS_MENU_OWNER].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- acquisition (worker thread) ---------------------------------------- */
@@ -365,8 +359,6 @@ void mjus_select_tick(void)
         unsigned pair = rom * 2 + sample.variant;
         if (pair != logged) {
             logged = pair;
-            log_line("mjus-select: admitted ROM %u (%s), shell game version %u",
-                     rom, rom == 13 ? "pjus" : "mjus", sample.variant);
         }
     }
     mjus_audio_route(root, rom);

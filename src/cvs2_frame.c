@@ -130,13 +130,8 @@ typedef void (*pfn_frame)(void);
 static pfn_frame g_real_frame;
 
 static volatile LONG g_frames;      /* detour entries: liveness             */
-static volatile LONG g_changes;     /* frames where health actually moved   */
 static volatile LONG g_installed;
-static volatile LONG g_pauses;      /* pause episodes detected: liveness    */
 
-/* Frame-thread only. Liveness for the health edge, independent of the
- * controller's own edge state (which resets on every owner change). */
-static int g_last_hp[2] = { -1, -1 };
 
 /* ⭐ The cue POLICY (change-gated gauges, pause, exit, clock warnings) lives in
  * match_audio.c now. This hook only DECODES CVS2's state into an owned sample
@@ -270,15 +265,8 @@ static void frame_detour(void)
     ULONGLONG root = *(volatile ULONGLONG *)(ULONG_PTR)ROOT_PTR;
     if (epoch && root && root < 0x00007FFF00000000ull) {
         match_audio_sample m;
-        int p;
         cvs2_frame_decode((const unsigned char *)(ULONG_PTR)root, &m);
-        for (p = 0; p < 2; p++) {
-            int v = m.in_match ? m.owner[p].health.value : -1;
-            if (v >= 0 && g_last_hp[p] != v) InterlockedIncrement(&g_changes);
-            g_last_hp[p] = v;
-        }
         match_audio_feed(&g_prod, epoch, &m);
-        InterlockedExchange(&g_pauses, (LONG)g_prod.pauses);
     }
 
     g_real_frame();
@@ -322,8 +310,6 @@ BOOL cvs2_frame_install(void)
         return FALSE;
     }
     InterlockedExchange(&g_installed, 1);
-    log_line("frame: hooked CVS2's per-frame update at 0x%llx -- health is now "
-             "read ON the frame it changes, not on the worker poll.", FRAME_FN);
     return TRUE;
 }
 
@@ -335,32 +321,3 @@ void cvs2_frame_remove(void)
         MH_DisableHook((LPVOID)(ULONG_PTR)FRAME_FN);
 }
 
-/* ⛔⛔ THIS LOGGED AT ~30 Hz AND MADE THE AUDIO CRACKLE. The guard was
- * `if (f == last_frames) return;` -- but `frames` increments every frame, so
- * it never suppressed anything: 3,087 lines, a THIRD of the whole log, each a
- * file write from the worker, starving the render thread that has only 23 ms
- * of buffer.
- *
- * ⭐ The tell I should have caught when writing it: a counter that changes
- * continuously cannot also be the thing that gates "has anything changed?".
- * Rate-limit by TIME, and report the derived number (frames per second) that
- * a human can actually act on. */
-void cvs2_frame_log_stats(void)
-{
-    static ULONGLONG last_tick;
-    static LONG last_frames, last_changes;
-    ULONGLONG now = GetTickCount64();
-    LONG f, c;
-
-    if (last_tick == 0) { last_tick = now; return; }
-    if (now - last_tick < 10000) return;          /* at most once per 10 s */
-
-    f = g_frames; c = g_changes;
-    /* Both numbers matter: frames proves the detour runs at all, changes
-     * proves it is seeing real health movement. Either at zero means
-     * something different is wrong. */
-    log_line("frame: %ld frames (%.0f/s), %ld health-change(s), %ld pause(s)",
-             f, (double)(f - last_frames) * 1000.0 / (double)(now - last_tick),
-             c - last_changes, (long)g_pauses);
-    last_tick = now; last_frames = f; last_changes = c;
-}

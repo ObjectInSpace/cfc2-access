@@ -153,11 +153,7 @@ void cfj_select_observe(const cfj_select_sample *s, ULONGLONG root, unsigned rom
     cfj_selection_copy(s, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("cfj-select: accepted side=%u id=%u", p + 1, choices[p].value);
-    if (accepted & (1u << CFJ_STAGE_OWNER))
-        log_line("cfj-select: accepted stage entry %u", choices[CFJ_STAGE_OWNER].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- acquisition (worker thread) ---------------------------------------- */
@@ -315,8 +311,6 @@ void cfj_select_tick(void)
         unsigned pair = rom * 2 + sample.variant;
         if (pair != logged) {
             logged = pair;
-            log_line("cfj-select: admitted ROM %u (%s), shell game version %u",
-                     rom, rom == 5 ? "cfe" : "cfj", sample.variant);
         }
     }
     cfj_audio_route(root, rom);

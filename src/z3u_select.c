@@ -136,10 +136,7 @@ void z3u_select_observe(const z3u_select_sample *s, ULONGLONG root, unsigned rom
     z3u_selection_copy(s, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("z3u-select: accepted side=%u kind=%u value=%u", p + 1,
-                 choices[p].kind, choices[p].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- acquisition (worker thread) ---------------------------------------- */
@@ -460,10 +457,6 @@ void z3u_select_tick(void)
         unsigned pair = rom * 2 + sample.variant;
         if (pair != logged) {
             logged = pair;
-            log_line("z3u-select: admitted ROM %u (%s, %s copy), shell game version %u",
-                     rom, rom == b->rom_us ? (b == &z3u_alternate ? "a3uu" : "a3u")
-                                          : (b == &z3u_alternate ? "z3uu" : "z3u"),
-                     b->name, sample.variant);
         }
     }
     z3u_audio_route(root, rom);

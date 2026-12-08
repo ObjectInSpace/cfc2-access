@@ -172,7 +172,6 @@ BOOL speech_init(void)
     InterlockedExchange(&g_reselect, 0);
     LeaveCriticalSection(&g_lock);
     InterlockedExchange(&g_ready, 1);
-    log_line("speech: Prism %s ready", version);
     return TRUE;
 }
 
@@ -222,13 +221,6 @@ BOOL speech_say(const wchar_t *text, BOOL interrupt)
         return FALSE;
     WideCharToMultiByte(CP_UTF8, 0, text, -1, utf8, bytes, NULL, NULL);
 
-    /* ⭐ TIME THE BACKEND CALL. If it blocks, the readout waits, and that is
-     * indistinguishable by ear from a slow mod. Reports the WORST and the
-     * mean on a threshold, not every call: a per-call line would itself be
-     * log I/O on the keypress path. */
-    LARGE_INTEGER t0, t1, freq;
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&t0);
 
     /* interrupt=TRUE asks Prism to cut off what the screen reader is saying,
      * so a held arrow key cannot build a backlog that drains behind the user
@@ -258,24 +250,6 @@ BOOL speech_say(const wchar_t *text, BOOL interrupt)
     LeaveCriticalSection(&g_lock);
     free(utf8);
 
-    QueryPerformanceCounter(&t1);
-    {
-        static double worst, total;
-        static long   calls;
-        static double next_report = 50.0;   /* report once past 50 ms total */
-        double el = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 /
-                    (double)freq.QuadPart;
-        calls++;
-        total += el;
-        if (el > worst) worst = el;
-        if (worst >= 5.0 && total >= next_report) {
-            next_report = total * 2.0;
-            log_line("speech: ⚠ speech output is SLOW -- %ld call(s), worst "
-                     "%.1f ms, mean %.1f ms. This time is added to every "
-                     "keypress before you hear it.",
-                     calls, worst, total / (double)calls);
-        }
-    }
 
     if (rc != PRISM_OK) {
         static BOOL warned;

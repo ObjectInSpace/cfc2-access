@@ -1299,7 +1299,6 @@ const mc_screen *menu_speak_sibling_row_for(const mc_screen *v,
                                             const void *screen)
 {
     const mc_screen *first = NULL;
-    int matches = 0;
 
     if (!v || !v->name)
         return NULL;
@@ -1307,7 +1306,6 @@ const mc_screen *menu_speak_sibling_row_for(const mc_screen *v,
         if (g_screens[i].kind != MC_SETTINGS_ROW || !g_screens[i].name ||
             strcmp(g_screens[i].name, v->name) != 0)
             continue;
-        matches++;
         if (!first)
             first = &g_screens[i];
     }
@@ -1710,7 +1708,6 @@ static BOOL part_line(const void *screen, int part, BOOL want_value,
     if (!gt_part_text(screen, part, 7, label, (int)sizeof(label))) {
         log_line("mcspeak: %s -- part %d has no label text in the GUI tree; "
                  "speaking position only.", who, part);
-        gt_part_dump_once(screen, part, who);
         out->why = MC_UNNAMED_TEXT_UNREADABLE;
         return FALSE;
     }
@@ -1894,7 +1891,6 @@ static void part_rows_build(const mc_screen *s, const mc_move *m, mc_speech *out
     if (!gt_part_text(m->screen, part, s->label_child, label, (int)sizeof(label))) {
         log_line("mcspeak: %s -- row %d (part %d) has no label in child %d; "
                  "speaking position only.", who, row, part, s->label_child);
-        gt_part_dump_once(m->screen, part, who);
         out->why = MC_UNNAMED_TEXT_UNREADABLE;
         return;
     }
@@ -2049,8 +2045,6 @@ static void part_text_build(const mc_screen *s, const mc_move *m, mc_speech *out
         log_line("mcspeak: %s -- part %d child %d holds no text; speaking "
                  "position only.", s->name ? s->name : "(unnamed)", s->part_id,
                  s->label_child);
-        if (m->screen && s->part_id > 0)
-            gt_part_dump_once(m->screen, s->part_id, s->name);
         out->why = MC_UNNAMED_TEXT_UNREADABLE;
         return;
     }
@@ -2309,7 +2303,6 @@ static BOOL settings_label(const void *screen, int part, const char *who,
             warned_part = part;
             log_line("mcspeak: %s -- part %d has no label in child 7; speaking "
                      "position only.", who ? who : "(unnamed)", part);
-            gt_part_dump_once(screen, part, who);
         }
         return FALSE;
     }
@@ -2660,7 +2653,7 @@ void menu_speak_build(const mc_move *m, mc_speech *out)
          * only on that one thread -- the same single-threaded assumption the
          * `static char last[]` dedupe buffers in this file already rely on. */
         static char line[64 * (GT_CAPTION_MAX * 2 + 2) + GT_CAPTION_MAX + 1];
-        int used = 0, n, spoken_rows = 0, named_rows = 0;
+        int used = 0, n, named_rows = 0;
 
         if (!m->screen) {
             out->why = MC_UNNAMED_TEXT_UNREADABLE;
@@ -2707,9 +2700,6 @@ void menu_speak_build(const mc_move *m, mc_speech *out)
              * whose parent is this screen, markup intact. */
             int learned = 0;
             gt_screen_texts(m->screen, learn_legend_cb, &learned);
-            if (learned)
-                log_line("mcspeak: move list -- learned %d icon name(s) from "
-                         "this game's own legend.", learned);
         }
 
         n = MOVE_ROWS;
@@ -2777,7 +2767,6 @@ void menu_speak_build(const mc_move *m, mc_speech *out)
                 continue;
             used += _snprintf(line + used, sizeof(line) - used - 1,
                               "%s%s", used ? ". " : "", row_spoken);
-            spoken_rows++;
         }
         line[sizeof(line) - 1] = '\0';
         if (!line[0]) {
@@ -2803,11 +2792,6 @@ void menu_speak_build(const mc_move *m, mc_speech *out)
                      "(0 -> no row part held text; >0 -> every row was refused "
                      "after translation.)",
                      named_rows, n, m->screen, out->position, out->total);
-            if (!named_rows) {
-                int p0 = 0;
-                if (exe_int(MOVE_ROW_PARTS, &p0))
-                    gt_part_dump_once(m->screen, p0, "move list row 1");
-            }
             out->why = MC_UNNAMED_TEXT_UNREADABLE;
             return;
         }
@@ -2819,11 +2803,6 @@ void menu_speak_build(const mc_move *m, mc_speech *out)
          * the ear -- there is no gap to hear -- so without the count a partial
          * readout is invisible. Same reason the probe prints what it examined
          * rather than only what it found. */
-        log_line("mcspeak: move list panel -- %d of %d named row(s) SPOKEN "
-                 "(of %d row parts), %d of %d bytes, cursor %d of %d.%s",
-                 spoken_rows, named_rows, n, used, (int)sizeof(line),
-                 out->position, out->total,
-                 spoken_rows < named_rows ? "  ⚠ ROWS WERE DROPPED." : "");
         menu_speak_line(line);
         out->named = TRUE;
         out->spoken_already = TRUE;
@@ -3329,8 +3308,6 @@ static void menu_speak_check_dialog(void)
             }
         }
         last_sel = sel;
-        log_line("dialog: opened -- message %d, %d button(s), button %d "
-                 "highlighted.", msg, nopt, sel);
         if (line[0])
             menu_speak_line(line);
         return;
@@ -3456,6 +3433,10 @@ void menu_speak_check_hint(void)
 #define TITLE_MSG_PRESS_PC  461   /* MENU_PRESS_A_PC */
 #define TITLE_WAIT_MS       60000
 
+/* Every line menu_speak_line accepts, counted so the title can tell whether
+ * anything else was spoken since it was. */
+static volatile LONG g_lines_spoken;
+
 static BOOL title_matches(const char *live)
 {
     static const int msgs[] = { TITLE_MSG_PRESS, TITLE_MSG_PRESS_PC };
@@ -3471,6 +3452,12 @@ void menu_speak_check_title(void)
 {
     static char pending[GT_CAPTION_MAX];
     static ULONGLONG pending_since;
+    /* ⭐ Pressing confirm sets the same title text again (user 2026-12-08:
+     * "press confirm to start" twice, the second when I press confirm). The
+     * title is spoken again only after something else was spoken, so a
+     * return to it from the menu still announces it. */
+    static char spoken_title[GT_CAPTION_MAX];
+    static LONG spoken_at = -1;
     char text[GT_CAPTION_MAX];
     ULONGLONG now = GetTickCount64();
 
@@ -3501,9 +3488,14 @@ void menu_speak_check_title(void)
             return;                  /* a button name not read yet */
         pending[0] = 0;
         menu_speak_flatten_prompt(spoken, line, (int)sizeof line);
-        log_line("title: spoke \"%s\"", line);
-        if (line[0])
-            menu_speak_line(line);
+        if (!line[0])
+            return;
+        if (spoken_at == g_lines_spoken && strcmp(line, spoken_title) == 0)
+            return;                  /* the same title again, nothing between */
+        menu_speak_line(line);
+        _snprintf(spoken_title, sizeof spoken_title, "%s", line);
+        spoken_title[sizeof spoken_title - 1] = 0;
+        spoken_at = g_lines_spoken;
     }
 }
 
@@ -3539,20 +3531,6 @@ void menu_speak(const mc_move *m)
     /* ⚠ No deferral: speech is immediate on every movement. See the note
      * above menu_speak()'s definition for why that is not negotiable. */
 
-    /* ⭐⭐⭐ TIME THE WHOLE ANNOUNCEMENT. User-reported "about a second of lag
-     * per keypress" that survived both the log fix and the speech-queue fix.
-     *
-     * ⛔ Every component measured so far is fast, and two hypotheses about the
-     * string read have now been REFUTED by the run's own log (the blob sits in
-     * ONE 520 MB region, so mem_readable_run does a single query, not many).
-     * Rather than guess a third time, measure the thing the user actually
-     * waits for: entry to exit of this function, on the worker thread.
-     *
-     * ⚠ Threshold-reported, never per call: a log line per movement would put
-     * file I/O back on the path this is trying to measure. */
-    LARGE_INTEGER t0, t1, qf;
-    QueryPerformanceFrequency(&qf);
-    QueryPerformanceCounter(&t0);
 
     menu_speak_build(m, &sp);
 
@@ -3882,45 +3860,15 @@ void menu_speak(const mc_move *m)
                  * table can ever cover. That is a real cost, taken knowingly:
                  * a wrong value is worse than a missing one, and the user heard
                  * the wrong values before I measured them. */
-                log_line("mcspeak: value quote SUPPRESSED on a settings axis "
-                         "(row %d): \"%.40s\" cannot be attributed to this row.",
-                         sp.row, cap);
             } else if (id.result == PROMPT_ID_AMBIGUOUS) {
                 /* Logged, never spoken: the string belongs to more than one
                  * screen, so naming one would be a guess. */
-                log_line("mcspeak: caption AMBIGUOUS, not spoken: \"%.70s\"",
-                         cap);
             } else {
-                log_line("mcspeak: caption not in the corpus, not spoken: "
-                         "\"%.70s\"", cap);
             }
         }
     }
 
     menu_speak_line(line);
-
-    /* ⭐ The end-to-end cost of one announcement, on the worker thread. */
-    QueryPerformanceCounter(&t1);
-    {
-        static double worst, total;
-        static long   calls;
-        static double next_report = 200.0;
-        double el = (double)(t1.QuadPart - t0.QuadPart) * 1000.0 /
-                    (double)qf.QuadPart;
-        calls++;
-        total += el;
-        if (el > worst) worst = el;
-        /* ⚠ 20 ms is the poll period, so anything at or above it is already a
-         * whole tick of delay and worth naming. Reported on a growing
-         * threshold so a long session cannot flood the log. */
-        if (worst >= 20.0 && total >= next_report) {
-            next_report = total * 2.0;
-            log_line("mcspeak: ⚠ the ANNOUNCEMENT itself is slow -- %ld call(s), "
-                     "worst %.1f ms, mean %.1f ms (build + text + speech output). "
-                     "This is time the user waits after the cursor moves.",
-                     calls, worst, total / (double)calls);
-        }
-    }
 }
 
 
@@ -3971,6 +3919,7 @@ void menu_speak_line(const char *line)
 
     if (!line || !line[0])
         return;
+    InterlockedIncrement(&g_lines_spoken);
 
     need = MultiByteToWideChar(CP_UTF8, 0, line, -1, NULL, 0);
     if (need <= 0) {
@@ -4012,7 +3961,6 @@ void menu_speak_line(const char *line)
      * unconditionally is what let a completely silent mod look healthy in the
      * log for several runs. */
     if (speech_say(w, TRUE)) {
-        log_line("mcspeak: spoke \"%s\"", line);
         /* ⭐ Retained so the shared read-current-text key (`) can repeat the
          * current row in the menus, exactly as it reads the screen in-game.
          *

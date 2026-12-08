@@ -88,9 +88,7 @@ void pws1_select_observe(const pws_select_sample *s, int stage, ULONGLONG root, 
     }
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < 2; ++p) if (accepted & (1u << p))
-        log_line("pws1-select: accepted side=%u id=%u", p + 1, choices[p].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 /* ---- pickup announcements (worker) --------------------------------------- */
@@ -103,8 +101,7 @@ void pws1_select_speak_pickups(BOOL admitted, unsigned rom)
     pickup_event e;
     while (pws1_pickup_pop(&e)) {
         if (!admitted || e.epoch != match_audio_current()) continue;
-        if (pickup_say(character_name(4, e.id, rom == 9 ? 1 : 0), (pickup_kind)e.code, e.human))
-            log_line("pws1-select: pickup side=%u id=%u kind=%u", e.fighter + 1, e.id, e.code);
+        pickup_say(character_name(4, e.id, rom == 9 ? 1 : 0), (pickup_kind)e.code, e.human);
     }
 }
 
@@ -269,7 +266,6 @@ void pws1_select_tick(void)
         static unsigned logged = ~0u;
         if (rom != logged) {
             logged = rom;
-            log_line("pws1-select: admitted ROM %u (%s)", rom, rom == 9 ? "pws1u" : "pws1");
         }
     }
     pws1_audio_route(root, rom);

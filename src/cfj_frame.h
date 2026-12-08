@@ -27,7 +27,6 @@ BOOL cfj_frame_install(void);
 void cfj_frame_remove(void);
 /* Detour entries so far; the worker uses it to notice a stalled frame. */
 LONG cfj_frame_count(void);
-void cfj_frame_log_stats(void);
 
 /* Decode CFJ state at `root` (the published primary block). Pure arithmetic
  * on the bytes; in_match false outside phase 02 01 02 02. */

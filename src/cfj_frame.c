@@ -44,8 +44,7 @@ static const int METER_CAP[6] = { 0x73, 0xAA, 0xC8, 0xF0, 0xB4, 0xD2 };
 
 typedef void (*pfn_frame)(void);
 static pfn_frame g_real_frame;
-static volatile LONG g_frames, g_changes, g_installed, g_pauses;
-static int g_last_hp[2] = { -1, -1 };
+static volatile LONG g_frames, g_installed;
 static match_audio_producer g_prod = {
     .feeds = MATCH_AUDIO_FEED_HEALTH | MATCH_AUDIO_FEED_RESOURCE |
              MATCH_AUDIO_FEED_BEACON | MATCH_AUDIO_FEED_CLOCK
@@ -134,13 +133,7 @@ static void frame_detour(void)
     if (epoch && root && root < 0x00007FFF00000000ull) {
         match_audio_sample m;
         cfj_frame_decode((const unsigned char *)(ULONG_PTR)root, &m);
-        for (int p = 0; p < 2; p++) {
-            int v = m.in_match && m.owner[p].health.valid ? m.owner[p].health.value : -1;
-            if (v >= 0 && g_last_hp[p] != v) InterlockedIncrement(&g_changes);
-            g_last_hp[p] = v;
-        }
         match_audio_feed(&g_prod, epoch, &m);
-        InterlockedExchange(&g_pauses, (LONG)g_prod.pauses);
     }
     g_real_frame();
     /* The update has reset, filled and drained its text queue: copy it now. */
@@ -183,7 +176,6 @@ BOOL cfj_frame_install(void)
         return FALSE;
     }
     InterlockedExchange(&g_installed, 1);
-    log_line("cfj-frame: hooked CFJ's per-frame update at 0x%llx", FRAME_FN);
     return TRUE;
 }
 
@@ -195,19 +187,3 @@ void cfj_frame_remove(void)
 
 LONG cfj_frame_count(void) { return InterlockedCompareExchange(&g_frames, 0, 0); }
 
-/* Rate-limited by TIME (a counter that always changes cannot gate itself). */
-void cfj_frame_log_stats(void)
-{
-    static ULONGLONG last_tick;
-    static LONG last_frames, last_changes;
-    ULONGLONG now = GetTickCount64();
-    LONG f, c;
-    if (last_tick == 0) { last_tick = now; return; }
-    if (now - last_tick < 10000) return;
-    f = g_frames; c = g_changes;
-    if (f != last_frames)
-        log_line("cfj-frame: %ld frames (%.0f/s), %ld health-change(s), %ld pause(s)",
-                 f, (double)(f - last_frames) * 1000.0 / (double)(now - last_tick),
-                 c - last_changes, (long)g_pauses);
-    last_tick = now; last_frames = f; last_changes = c;
-}

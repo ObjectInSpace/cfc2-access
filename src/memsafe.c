@@ -130,7 +130,6 @@ BOOL mem_guard_install(void)
     /* The self-test's own fault should not count against real scans. */
     InterlockedExchange(&g_faults, 0);
     InterlockedExchange(&g_installed, 1);
-    log_line("memsafe: fault guard armed (self-test passed)");
     return TRUE;
 }
 

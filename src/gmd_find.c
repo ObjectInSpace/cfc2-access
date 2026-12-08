@@ -1106,7 +1106,6 @@ typedef struct {
     DWORD protection;
     region_hits hits;
     ULONGLONG retry_at;
-    unsigned long long scanned;
 } scan_state;
 static scan_state g_scan;
 static BYTE *volatile g_scan_found;
@@ -1117,7 +1116,6 @@ typedef struct {
     int hint;
     SIZE_T first_delta;
     char expected[8];
-    ULONGLONG started;        /* diagnostics: time to resolution */
     uintptr_t remembered;     /* last resolved table address, from the hint file */
     BOOL from_hint;
 } text_discovery;
@@ -1221,7 +1219,6 @@ static void scan_restart(scan_state *s)
 {
     s->cursor = s->minimum;
     s->retry_at = 0;
-    s->scanned = 0;
     discovery_clear_region(s);
 }
 
@@ -1230,7 +1227,6 @@ static void scan_thread_start(void);
 static void discovery_init(void)
 {
     scan_range_init();
-    g_discovery.started = GetTickCount64();
     g_discovery.remembered = hint_load();
     g_discovery.initialized = TRUE;
     scan_thread_start();
@@ -1285,9 +1281,6 @@ static BYTE *discovery_scan_step(scan_state *d, unsigned queries,
             d->cursor = d->minimum;
             discovery_clear_region(d);
             d->retry_at = GetTickCount64() + 1000;
-            log_line("gmdtext: discovery pass ended without a resolved table "
-                     "(%llu MB scanned); retry in 1 s", d->scanned >> 20);
-            d->scanned = 0;
             return NULL;
         }
         MEMORY_BASIC_INFORMATION m;
@@ -1329,7 +1322,6 @@ static BYTE *discovery_scan_step(scan_state *d, unsigned queries,
         if (count > sizeof(chunk)) count = sizeof(chunk);
         if (count >= ENT_SIZE) {
             ++chunks;
-            d->scanned += count;
             if (discovery_copy(chunk, d->cursor, count))
                 scan_chunk(chunk, count, (BYTE *)d->cursor, &d->hits);
             else memset(&d->hits, 0, sizeof(d->hits));
@@ -1482,11 +1474,6 @@ BOOL gmd_text_ready(void)
     text_index_free();
     hint_save((uintptr_t)d->candidate);
     d->candidate = NULL;
-    log_line("gmdtext: blob resolved incrementally at delta 0x%llx, language %s, "
-             "%.1f s after discovery began, %llu MB scanned%s",
-             (unsigned long long)selected, gmd_text_language(),
-             (double)(GetTickCount64() - d->started) / 1000.0, g_scan.scanned >> 20,
-             d->from_hint ? ", found at the remembered address" : "");
     return TRUE;
 }
 
@@ -1537,13 +1524,7 @@ BOOL gmd_text_recheck_language(void)
     g_text_blob = NULL;
     g_text_count = 0;
 
-    if (gmd_text_ready()) {
-        const char *now = gmd_text_language();
-        log_line("gmdtext: ⭐ re-resolved; the table is now \"%s\".",
-                 now ? now : "(unreadable)");
-        return TRUE;
-    }
-    log_line("gmdtext: incremental re-resolution pending; no old-language table is served");
+    gmd_text_ready();                  /* starts the re-resolve; may finish later */
     return TRUE;
 }
 
@@ -1720,21 +1701,8 @@ static BOOL text_index_build(void)
     {
         MEMORY_BASIC_INFORMATION mbi;
         if (VirtualQuery(g_text_blob, &mbi, sizeof(mbi)) == sizeof(mbi)) {
-            log_line("gmdtext: blob region: base=%p size=%llu KB state=0x%lx "
-                     "protect=0x%lx type=0x%lx",
-                     mbi.BaseAddress,
-                     (unsigned long long)(mbi.RegionSize / 1024),
-                     (unsigned long)mbi.State, (unsigned long)mbi.Protect,
-                     (unsigned long)mbi.Type);
         }
     }
-    log_line("gmdtext: ⭐ indexed %d string offsets in one pass; blob spans "
-             "%p..%p (%llu bytes). Per-string VirtualQuery: %s.",
-             g_text_count, (void *)g_text_span_lo, (void *)g_text_span_hi,
-             (unsigned long long)pos,
-             g_text_span_ok ? "SKIPPED (span validated in one run; reads are a "
-                              "guarded scalar loop)"
-                            : "STILL CALLED (span not validated)");
     return TRUE;
 }
 

@@ -25,7 +25,6 @@ BOOL cvs1_frame_install(void);
 void cvs1_frame_remove(void);
 /* Detour entries so far; the worker uses it to notice a stalled frame. */
 LONG cvs1_frame_count(void);
-void cvs1_frame_log_stats(void);
 
 /* Decode CVS1 state at `root` (the published primary block). Pure arithmetic
  * on the bytes; in_match false outside phase 02 01 02 02. */

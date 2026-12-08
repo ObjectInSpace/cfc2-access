@@ -251,10 +251,7 @@ void cvs2_select_observe(const BYTE *s, SIZE_T size, unsigned variant,
     cvs2_selection_copy(s, size, variant, choices);
     ULONGLONG now = GetTickCount64();
     selection_channel_offer(&channel, choices, true, now, now);
-    unsigned accepted = selection_channel_drain(&channel, now);
-    for (unsigned p = 0; p < GAME_SELECTION_OWNERS; ++p) if (accepted & (1u << p))
-        log_line("cvs2-select: accepted owner=%u kind=%u value=%u", p + 1,
-                 choices[p].kind, choices[p].value);
+    (void)selection_channel_drain(&channel, now);
 }
 
 static BOOL read_at(void *out, ULONGLONG address, SIZE_T size)
@@ -450,8 +447,6 @@ void cvs2_select_tick(void)
         unsigned pair = rom * 2 + variant;
         if (pair != logged) {
             logged = pair;
-            log_line("cvs2-select: admitted ROM %u (%s), shell game version %u",
-                     rom, rom == 3 ? "cvs2u" : "cvs2", variant);
         }
     }
     cvs2_audio_route(root,rom);

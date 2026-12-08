@@ -167,7 +167,6 @@ BOOL cvs2_text_install(void)
     for (i = 0; i < 3; ++i)
         if (MH_EnableHook((void *)(ULONG_PTR)sites[i].address) != MH_OK) goto fail;
     text_installed = TRUE;
-    log_line("cvs2-text: record, string, and end-of-text-frame hooks installed");
     return TRUE;
 fail:
     for (i = 0; i < created; ++i) {

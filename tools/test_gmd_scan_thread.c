@@ -19,11 +19,7 @@ static void test_system_info(LPSYSTEM_INFO info)
 #include "../src/gmd_find.c"
 #undef GetSystemInfo
 
-static volatile LONG passes_logged;
-void log_line(const char *fmt, ...)
-{
-    if (strstr(fmt, "discovery pass ended")) InterlockedIncrement(&passes_logged);
-}
+void log_line(const char *fmt, ...) { (void)fmt; }
 static int fails, checks;
 #define CHECK(c) do { ++checks; if (!(c)) { ++fails; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
 static double max_ms;
@@ -99,9 +95,8 @@ int main(void)
      * planted afterwards. A thread that stopped after one pass fails here. */
     gmd_text_invalidate();
     memset(table, 0, 0x200000);
-    LONG before = passes_logged;
     CHECK(!resolve_within(1500, NULL));
-    CHECK(passes_logged > before);
+    CHECK(g_scan.retry_at != 0);   /* a pass finished and backed off */
     plant(table);
     gmd_test_set_expected_language("eng");
     CHECK(resolve_within(5000, NULL));

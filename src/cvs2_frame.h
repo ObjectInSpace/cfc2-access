@@ -41,9 +41,6 @@ void cvs2_frame_remove(void);
  * (frame_liveness.h) and to silence beacons when the update stops. */
 LONG cvs2_frame_count(void);
 
-/* Frames seen, and frames on which a health value actually changed. Liveness
- * before findings: "no tones" means nothing unless we know the detour ran. */
-void cvs2_frame_log_stats(void);
 
 /* Decode CVS2 state `s` (CVS2_STATE_SIZE bytes) into an owned audio sample:
  * health/max, super meter against its per-groove cap, projected beacon pan,

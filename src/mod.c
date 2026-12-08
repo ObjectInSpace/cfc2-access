@@ -130,8 +130,6 @@ static void volume_hotkeys_tick(void)
          * project applies before any I/O near the poll: count how often it
          * runs, not how fast it is. */
         audio_save_volumes();
-        log_line("audio: %ls volume -> %d%%",
-                 audio_cue_name((audio_cue)c), pct);
     }
 }
 
@@ -151,12 +149,10 @@ static void power_stone_hotkeys_tick(void)
     if (shift) {
         int on = audio_option_cycle(AUDIO_OPT_OFFSCREEN);
         wcsncpy(say, mt(on ? MT_OFFSCREEN_ON : MT_OFFSCREEN_OFF), 127);
-        log_line("options: off-screen sounds %s", on ? "on" : "off");
     } else {
         static const mt_id word[3] = { MT_PICKUPS_OFF, MT_PICKUPS_PEOPLE, MT_PICKUPS_ALL };
         int mode = audio_option_cycle(AUDIO_OPT_PICKUP_SPEECH);
         wcsncpy(say, mt(word[mode]), 127);
-        log_line("options: pickup announcements %d", mode);
     }
     say[127] = 0;
     speech_say(say, TRUE);
@@ -187,10 +183,7 @@ static DWORD WINAPI worker(LPVOID param)
     log_line("=== CFC2 Access ===");
     /* The build stamp: a log that cannot say which build wrote it cannot be
      * trusted to report on any change. Compare it before concluding anything. */
-    log_line("build: compiled " __DATE__ " " __TIME__
-             "  -- ⚠ if this predates the change you are testing, the game is "
-             "running a STALE DLL (build.ps1 -Deploy).");
-    log_line("worker thread started, pid=%lu", GetCurrentProcessId());
+    log_line("build: compiled " __DATE__ " " __TIME__);
 
     BOOL spoke = speech_init();
 
@@ -240,15 +233,6 @@ static DWORD WINAPI worker(LPVOID param)
             if (slash) *slash = 0;
             audio_init(dir);
         }
-        log_line("audio: %s", audio_ready() ? "cues ON" : "device unavailable");
-        log_line("audio: volume keys -- F5 health %d%%, F6 super %d%%, "
-                 "F7 beacons %d%%, F8 clock tick %d%%. The key steps UP and "
-                 "shift+key steps DOWN, wrapping 0/25/50/75/100, so one press "
-                 "from 100%% mutes. Saved to cfc2_audio.ini.",
-                 audio_cue_volume(AUDIO_CUE_HEALTH),
-                 audio_cue_volume(AUDIO_CUE_SUPER),
-                 audio_cue_volume(AUDIO_CUE_BEACON),
-                 audio_cue_volume(AUDIO_CUE_TICK));
     }
     /* Every game's per-frame hook. Not gated on the audio device: each select
      * tick speaks only while its game's frame counter moves (frame_liveness.h)
@@ -338,14 +322,6 @@ static DWORD WINAPI worker(LPVOID param)
              * live, so asking first would answer "not active" for a game that
              * is on screen. */
             if (tc_read_requested()) tc_read_current();
-            cvs2_frame_log_stats();
-            cvs1_frame_log_stats();
-            cfj_frame_log_stats();
-            z3u_frame_log_stats();
-            mjus_frame_log_stats();
-            stg2_frame_log_stats();
-            pws1_frame_log_stats();
-            pws2_frame_log_stats();
 
             /* Screens with no cursor movement (dialogs, the hints view) are
              * polled here; a selection moved several times a second cannot be
@@ -368,17 +344,12 @@ static DWORD WINAPI worker(LPVOID param)
         }
         beat++;
 
-        /* Liveness: every 5 beats, so a stopped worker is visible in the log. */
-        if (beat <= 3 || beat % 5 == 0)
-            log_line("heartbeat %d (alive %d s)", beat, beat * 2);
-
         /* A language changed in Options > System: re-resolve the table. Slow
          * beat only; it reads config.ini. */
         if (mc_ok && (beat == 10 || beat % 5 == 0))
             gmd_text_recheck_language();
     }
 
-    log_line("worker exiting");
     return 0;
 }
 

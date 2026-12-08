@@ -136,7 +136,6 @@ BOOL cvs2_story_install(void)
         return FALSE;
     }
     installed = TRUE;
-    log_line("story: native story page and substituted-line hooks installed");
     return TRUE;
 }
 

@@ -168,13 +168,12 @@ int main(void)
         g_discovery.candidate = NULL;
         g_discovery.remembered = (uintptr_t)table;
         g_scan.cursor = g_scan.minimum;       /* the scan starts over */
-        g_scan.scanned = 0;
         /* Taken on the FIRST poll, before any scan step, and the whole
          * language-offset walk fits that poll's 2-ms budget (this fixture's
          * English sits outside the hint list, at the walk's 0x1b0000). */
         while (n < 400 && !poll_ready()) ++n;
         CHECK(n == 0);
-        CHECK(g_scan.scanned == 0 && g_scan.cursor == g_scan.minimum);
+        CHECK(g_scan.cursor == g_scan.minimum);   /* no scan step ran */
         printf("remembered address resolved after %u more polls\n", n);
         CHECK(g_text_blob == table + 0x1b0000 && g_discovery.from_hint);
         /* A stale address (nothing valid there) never earns trust: the scan

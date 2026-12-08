@@ -29,7 +29,6 @@
 BOOL mjus_frame_install(void);
 void mjus_frame_remove(void);
 LONG mjus_frame_count(void);
-void mjus_frame_log_stats(void);
 
 /* Decode MJUS state at `root` (the published block) with the game's camera
  * `cam` (16 floats view at ctx+0x1F812C, then 16 projection at +0x1F816C), or

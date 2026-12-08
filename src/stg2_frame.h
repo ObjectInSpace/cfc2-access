@@ -33,7 +33,6 @@ BOOL stg2_frame_install(void);
 void stg2_frame_remove(void);
 /* Detour entries so far; the worker uses it to notice a stalled frame. */
 LONG stg2_frame_count(void);
-void stg2_frame_log_stats(void);
 
 /* Decode STG2 state at `root` (the published primary block) with the
  * renderer's camera `cam` (16 floats view at ctx+0x1F812C, then 16 projection

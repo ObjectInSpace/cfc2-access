@@ -65,8 +65,7 @@ static hook_set g_hooks[2] = {
     { &z3u_ordinary, FRAME_SIG_ORD, sizeof FRAME_SIG_ORD, NULL, NULL, 0, 0 },
     { &z3u_alternate, FRAME_SIG_ALT, sizeof FRAME_SIG_ALT, NULL, NULL, 0, 0 },
 };
-static volatile LONG g_frames, g_changes, g_pauses;
-static int g_last_hp[2] = { -1, -1 };
+static volatile LONG g_frames;
 static match_audio_producer g_prod = {
     .feeds = MATCH_AUDIO_FEED_HEALTH | MATCH_AUDIO_FEED_RESOURCE |
              MATCH_AUDIO_FEED_BEACON | MATCH_AUDIO_FEED_CLOCK
@@ -152,13 +151,7 @@ static void on_frame(hook_set *h)
     if (epoch && root && root < 0x00007FFF00000000ull) {
         match_audio_sample m;
         z3u_frame_decode_branch(h->b, (const unsigned char *)(ULONG_PTR)root, &m);
-        for (int p = 0; p < 2; p++) {
-            int v = m.in_match && m.owner[p].health.valid ? m.owner[p].health.value : -1;
-            if (v >= 0 && g_last_hp[p] != v) InterlockedIncrement(&g_changes);
-            g_last_hp[p] = v;
-        }
         match_audio_feed(&g_prod, epoch, &m);
-        InterlockedExchange(&g_pauses, (LONG)g_prod.pauses);
     }
     h->real_frame();
     /* The update has drawn its text queue: copy it now. */
@@ -203,7 +196,6 @@ static BOOL install_one(hook_set *h, pfn_frame frame, pfn_frame walker)
         return FALSE;
     }
     InterlockedExchange(&h->installed, 1);
-    log_line("z3u-frame: hooked Alpha 3's %s per-frame update at 0x%llx", h->b->name, fn);
     /* Text only: the frame hook stands without it. */
     if (memcmp((const void *)(ULONG_PTR)wk, WALKER_SIG, sizeof WALKER_SIG)) {
         log_line("z3u-frame: ⛔ %s attract walker bytes differ; its opening-screen text is off",
@@ -214,7 +206,6 @@ static BOOL install_one(hook_set *h, pfn_frame frame, pfn_frame walker)
         log_line("z3u-frame: ⛔ MinHook refused 0x%llx; its opening-screen text is off", wk);
     } else {
         InterlockedExchange(&h->walker_installed, 1);
-        log_line("z3u-frame: hooked the %s attract text walker at 0x%llx", h->b->name, wk);
     }
     return TRUE;
 }
@@ -243,19 +234,3 @@ void z3u_frame_remove(void)
 
 LONG z3u_frame_count(void) { return InterlockedCompareExchange(&g_frames, 0, 0); }
 
-/* Rate-limited by TIME (a counter that always changes cannot gate itself). */
-void z3u_frame_log_stats(void)
-{
-    static ULONGLONG last_tick;
-    static LONG last_frames, last_changes;
-    ULONGLONG now = GetTickCount64();
-    LONG f, c;
-    if (last_tick == 0) { last_tick = now; return; }
-    if (now - last_tick < 10000) return;
-    f = g_frames; c = g_changes;
-    if (f != last_frames)
-        log_line("z3u-frame: %ld frames (%.0f/s), %ld health-change(s), %ld pause(s)",
-                 f, (double)(f - last_frames) * 1000.0 / (double)(now - last_tick),
-                 c - last_changes, (long)g_pauses);
-    last_tick = now; last_frames = f; last_changes = c;
-}

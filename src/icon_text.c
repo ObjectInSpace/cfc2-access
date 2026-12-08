@@ -100,7 +100,5 @@ BOOL icon_text_step(void)
     if (missing)
         return FALSE;
     g_done = TRUE;
-    log_line("icontext: %d icon names read from the %s table",
-             ICON_TEXT_COUNT, gmd_text_language() ? gmd_text_language() : "(unidentified)");
     return TRUE;
 }

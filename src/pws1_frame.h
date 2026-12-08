@@ -38,7 +38,6 @@ BOOL pws1_frame_install(void);
 void pws1_frame_remove(void);
 /* Detour entries so far; the worker uses it to notice a stalled frame. */
 LONG pws1_frame_count(void);
-void pws1_frame_log_stats(void);
 
 /* Decode PWS1 state at `root`: health, stones, clock. Pure arithmetic;
  * in_match false outside the match phase's sub-states 2..5. */

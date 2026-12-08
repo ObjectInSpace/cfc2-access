@@ -47,7 +47,6 @@ BOOL pws2_frame_install(void);
 void pws2_frame_remove(void);
 /* Detour entries so far; the worker uses it to notice a stalled frame. */
 LONG pws2_frame_count(void);
-void pws2_frame_log_stats(void);
 
 /* Decode PWS2 state at `root`: health and stones of all four fighters, CPU
  * too (owner = fighter index, fighter_gauges set, each panned to where it is

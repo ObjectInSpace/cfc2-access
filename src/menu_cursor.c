@@ -372,8 +372,6 @@ BOOL mc_install(void)
     if (!check_target(MC_VERT_ADDR) || !check_target(MC_HORZ_ADDR))
         return FALSE;
 
-    log_line("mc: identity CONFIRMED in this process -- both cursor helpers "
-             "carry the expected prologue.");
 
     MH_STATUS st = MH_Initialize();
     if (st != MH_OK && st != MH_ERROR_ALREADY_INITIALIZED) {
@@ -410,10 +408,6 @@ BOOL mc_install(void)
 
     g_installed = TRUE;
     g_why = MC_INSTALL_OK;
-    log_line("mc: hooked both menu cursor helpers -- vertical 0x%llx, "
-             "horizontal 0x%llx. The screen object and the cursor pointer "
-             "arrive as ARGUMENTS, so there is no memory search.",
-             MC_VERT_ADDR, MC_HORZ_ADDR);
     return TRUE;
 }
 
@@ -428,7 +422,6 @@ void mc_remove(void)
     MH_RemoveHook(v);
     MH_RemoveHook(h);
     g_installed = FALSE;
-    log_line("mc: hooks removed.");
 }
 
 void mc_get_stats(mc_stats *out)
@@ -509,24 +502,8 @@ void mc_poll_and_log(void)
     if (!st.installed)
         return;
 
-    /* ⭐ Liveness before findings. If the helpers have never run, "no movement"
-     * is a measurement that never happened, not a negative result. */
-    static BOOL warned_idle;
-    if (st.calls == 0) {
-        if (!warned_idle) {
-            warned_idle = TRUE;
-            log_line("mc: the cursor helpers have not run yet -- nothing can "
-                     "be concluded about menu movement.");
-        }
-        return;
-    }
-
-    static BOOL announced;
-    if (!announced) {
-        announced = TRUE;
-        log_line("mc: the helpers ARE running (%ld calls so far). The hook is "
-                 "live.", st.calls);
-    }
+    if (st.calls == 0)
+        return;                    /* the cursor helpers have not run yet */
 
     /* ⭐ The RESTING position, before movements. This is what lets a probe
      * describe where the user is SITTING -- including the moment a screen
@@ -551,22 +528,12 @@ void mc_poll_and_log(void)
      * would suggest a queue that does not exist. */
     mc_move m;
     if (mc_take_move(&m)) {
-        /* ⭐ Speak first, log second: the user is waiting on the readout, and
-         * the log is for us. menu_speak() falls back to position-only whenever
-         * the screen is unknown or the text cannot be read -- it never guesses
-         * a name. */
+        /* menu_speak() falls back to position-only whenever the screen is
+         * unknown or the text cannot be read -- it never guesses a name. */
         menu_speak(&m);
 
         if (!menu_speak_lookup((ULONGLONG)(ULONG_PTR)m.caller))
             menu_speak_log_unknown(&m);
-
-        int count = m.max_index - m.min_index + 1;
-        log_line("mc: %s cursor %d -> %d  (item %d of %d, range %d..%d, "
-                 "step %+d)  caller=%p screen=%p cursor=%p",
-                 m.vertical ? "vertical  " : "horizontal",
-                 m.old_index, m.new_index,
-                 m.new_index - m.min_index + 1, count,
-                 m.min_index, m.max_index, m.step, m.caller, m.screen, m.cursor);
     }
 
     /* ⚠ A rejected pointer is REPORTED, not silently skipped: it would mean the
