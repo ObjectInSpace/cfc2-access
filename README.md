@@ -9,6 +9,33 @@ Version 1.1 supports the collection's menus and all eight games: Capcom vs.
 SNK, Capcom vs. SNK 2, Capcom Fighting Evolution, Street Fighter Alpha 3,
 Project Justice, Plasma Sword, Power Stone and Power Stone 2.
 
+## What's new in 1.1
+
+- Speech goes through the Prism library, which reaches NVDA, JAWS, ZDSR and
+  other screen readers directly, with braille, or a Windows voice. The mod now
+  needs two DLLs (see Install).
+- Menu item descriptions are read in all 14 of the collection's languages,
+  not only English.
+- Button icons the game names itself (the attack buttons, punch, kick,
+  confirm, cancel, start, special move) are spoken in the game's own word for
+  your language.
+- Move-list legends in Japanese, Korean, Chinese, Russian and Arabic are now
+  read; before, they were skipped.
+- Special-move motions are spelled out as directions, in your language:
+  "down, down-forward, forward" instead of "quarter circle forward", and
+  "charge back". Two motions that used to name the wrong directions are
+  corrected.
+- Keyboard and controller labels are read as the game prints them: the select
+  button is "Back", the sticks are LSB, RSB, LS/RS and LS, Start is "Start",
+  and the arrow keys use the game's own direction names.
+- The title screen's "press to start" prompt is spoken, once.
+- The first launch after installing is ready to read menus in about 15
+  seconds instead of about 30; later launches in about a second and a half.
+- A smaller, leaner mod: story text transcribed from pictures is stored
+  compressed, and development logging is removed.
+- CFC2 Access is now a paid mod under an end user licence agreement (see
+  Licence).
+
 ## Install
 
 1. Copy **both DLLs** from this release into the game's install directory:

@@ -4,7 +4,7 @@
  * ⛔⛔ THE BUG THIS EXISTS FOR, which shipped and crashed the user's game.
  * g_mem_guard was a single global jmp_buf with a single global armed flag. That
  * was safe while only the worker thread used it -- and then the menu-cursor
- * hooks started running MEM_GUARDED on the GAME's threads, while gmd_find() and
+ * hooks started running MEM_GUARDED on the GAME's threads, while the table scan and
  * gmd_text_by_index() ran it on ours.
  *
  * With one shared buffer, whichever thread called setjmp last owns it. A fault

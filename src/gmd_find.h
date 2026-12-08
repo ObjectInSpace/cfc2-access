@@ -25,31 +25,6 @@ typedef enum {
     GMD_FORM_LIVE_TABLE,   /* rebuilt: absolute label pointers */
 } gmd_form;
 
-typedef struct {
-    BYTE     *array_base;      /* entry[0] of the label array */
-    gmd_form  form;
-    int       probes_found;    /* how many known labels were located */
-    int       probes_total;
-    unsigned  derived_stride;  /* measured, not assumed */
-    BOOL      geometry_exact;  /* all pairs matched 0x20*(idx_j - idx_i) */
-
-    /* Verification results -- detection alone is not proof. */
-    BOOL      label_verified;  /* followed labelOffset, re-hashed, matched */
-    BOOL      text_verified;   /* resolved sectionId to the expected string */
-    char      sample_label[64];
-    char      sample_text[128];
-
-    uintptr_t region_base;
-    SIZE_T    region_size;
-} gmd_result;
-
-/* Synchronous OFFLINE diagnostic; do not call on the output worker.
- * Scan for the table. Returns TRUE only if a candidate was found AND its
- * label chain verified -- "found something shaped right" is not success.
- * Logs its reasoning either way, distinguishing a complete scan that found
- * nothing from a truncated or fault-interrupted one. */
-BOOL gmd_find(gmd_result *out);
-
 /* --- Reading a message by index --------------------------------------------
  *
  * ⭐ sectionId == the array index (verified for all 4165 labels), and the

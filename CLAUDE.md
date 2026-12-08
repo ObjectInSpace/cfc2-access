@@ -808,7 +808,7 @@ Why it went off, all measured:
 - named **zero** shipped `g_screens` rows (all cite live text, the
   disassembly, or the caption channel);
 - its premise is gone: the caption channel names screens now, and named Online
-  Play. Use `tools/name_screens.py`.
+  Play.
 
 ⚠ Unknown screens are STILL LOGGED with it off, so a run still records which
 screens are unnamed. Only the candidate hunt is gated.
@@ -897,8 +897,12 @@ something the C suite CANNOT do (no live GMD in the test process, so it can
 only check that the map path is taken). It rejects any entry that is a `HELP_`
 description, carries markup, or is blank.
 
-### ▶ NEXT: name the remaining screens as a CLASS
-`docs/naming-screens-generally.md` and `tools/name_screens.py`.
+### (retired) naming screens from the log
+
+⛔ 2026-12-08: the release build no longer logs cursor movements or spoken
+(or refused) lines, and the tools that read them were deleted:
+`name_screens.py`, `resolve_screens.py`, `read_run.py`, `logpair.py`,
+`audit_values.py`, `coverage.py`. `load_corpus` lives in `tools/gmd_corpus.py`. procedure below needs those log lines and tools restored first.
 
 ⭐⭐ A caption gives the item's GMD INDEX directly (stem pairing:
 `HELP_OFFLINE_PLAY` -> `OFFLINE_PLAY` -> 37), and the log gives the position.
@@ -907,8 +911,7 @@ per-screen offline investigation.** Reproduces the two already-verified bases
 (main menu 37, Select Game 51) from log evidence alone. 112 usable captions.
 
 **The procedure:** play the unnamed screens moving the cursor **twice on each**
-(two sightings turn a LEAD into a CONSISTENT base), then
-`python tools\name_screens.py <log>` and read the per-screen verdict. It
+(two sightings turn a LEAD into a CONSISTENT base), then run caption-to-base resolver (retired, see above) and read the per-screen verdict. It
 reports CONSISTENT / single-sighting LEAD / ⛔ SIGHTINGS DISAGREE (needs a label
 MAP, do not pick one) / no base derived.
 
@@ -922,7 +925,7 @@ skip looking.
 
 ⚠ `0x14009BA21` produced NO captions at all, and also fails the "Select Mode"
 row check (`expects 3 items but this one has 6`). Caption-less screens need the
-old route (`tools/resolve_screens.py`) or a different idea.
+old route (a positions-intersection resolver, retired) or a different idea.
 
 ⚠ **A wrong description is indistinguishable from a right one to a blind user.**
 If a caption is ever spoken for the WRONG row, that is a stop-everything bug --
@@ -1062,8 +1065,6 @@ premise that Gallery needs a selection signal is unsupported in both directions.
 - `tools/screen_layouts.py` -- names a screen by the GUI layout it loads.
   ⭐ Has CONTROLS built in and exits non-zero if they fail; a vtable-based
   widening was tried, "placed" 13 more screens, and FAILED them.
-- `tools/resolve_screens.py` -- intersects a screen's observed positions from a
-  run's log to narrow candidate label runs.
 - `tools/menu_graph.py` -- the cursor dispatch tables. ⚠ 33 tables, 6
   cursor-indexed, only 2 that actually change screen.
 - `tools/bench_discovery.py` -- measures the sweep against the real blob.

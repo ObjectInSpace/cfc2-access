@@ -6,7 +6,7 @@ from pathlib import Path
 
 from collection_lifecycle_audit import Dump, DEFAULT_DUMP, CODE_SHA256
 from collection_restore_audit import compact, require
-from name_screens import load_corpus
+from gmd_corpus import load_corpus
 
 
 SPANS = (

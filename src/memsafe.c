@@ -7,7 +7,7 @@
  *
  * These were ordinary globals, which was safe only while a single worker
  * thread used the guard. The menu-cursor hooks broke that: a detour runs on the
- * GAME's thread while gmd_find()/gmd_text_by_index() run on ours. With one
+ * GAME's thread while the table scan and gmd_text_by_index() run on ours. With one
  * shared jmp_buf, whichever thread called setjmp last owns it -- so a fault on
  * the other thread longjmps onto a stack frame belonging to a DIFFERENT THREAD.
  * That is an immediate, unexplainable crash, and it is far likelier during a
@@ -87,7 +87,7 @@ static LONG CALLBACK guard_veh(EXCEPTION_POINTERS *ep)
      * symptom while corrupting the process.
      *
      * The correct fix is for the CALLER not to read stack memory at all;
-     * gmd_find() excludes its own stack for exactly this reason. If one of
+     * the table scan excludes its own stack for exactly this reason. If one of
      * these reaches here, the caller has a bug that must be fixed at the
      * source, so let it propagate loudly. */
 
