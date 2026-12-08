@@ -39,6 +39,9 @@ void z3u_text_collect(const z3u_branch *b);
 int z3u_story_jp_find(const unsigned char *entry,
                       BOOL (*english)(unsigned line, unsigned char out[16], void *ctx),
                       void *ctx, const int fighters[2]);
+/* Row `idx`'s decoded Japanese text, or NULL (out of range, or the obscured
+ * text failed to decode). */
+const wchar_t *z3u_story_jp_text(int idx);
 
 /* Pure: joins a message entry's lines (line NUL indent line NUL ... until a
  * zero indent) with spaces. Returns the length, 0 if unterminated or too long. */

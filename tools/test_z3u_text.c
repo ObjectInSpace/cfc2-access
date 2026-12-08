@@ -29,7 +29,7 @@ static BOOL english(unsigned line, unsigned char o[16], void *ctx)
 
 static int find_text(const wchar_t *t)
 {
-    for (int i = 0; i < Z3U_STORY_JP_COUNT; i++) if (!wcscmp(z3u_story_jp[i].text, t)) return i;
+    for (int i = 0; i < Z3U_STORY_JP_COUNT; i++) { const wchar_t *s = z3u_story_jp_text(i); if (s && !wcscmp(s, t)) return i; }
     return -1;
 }
 

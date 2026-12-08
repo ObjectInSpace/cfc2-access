@@ -112,6 +112,16 @@ static __attribute__((noinline)) BOOL guarded_bytes(unsigned char *dst, ULONGLON
  * generated table; numbering restarts per story, so the English pair is
  * what tells Chun-Li's first line from Bison's. */
 #include "z3u_story_jp.h"
+#include "obscured.h"
+
+static obscured_slot g_jp_text = OBSCURED_SLOT(z3u_story_jp_blob, Z3U_STORY_JP_BLOB);
+
+const wchar_t *z3u_story_jp_text(int idx)
+{
+    const wchar_t *base = obscured_get(&g_jp_text);
+    if (!base || idx < 0 || idx >= Z3U_STORY_JP_COUNT) return NULL;
+    return base + z3u_story_jp[idx].text;
+}
 
 int z3u_story_jp_find(const unsigned char *entry,
                       BOOL (*english)(unsigned line, unsigned char out[16], void *ctx),
@@ -127,13 +137,13 @@ int z3u_story_jp_find(const unsigned char *entry,
             !memcmp(us, z3u_story_jp[i].us, sizeof us))
             return i;
         if (first < 0) first = i;
-        else if (wcscmp(z3u_story_jp[first].text, z3u_story_jp[i].text)) same = FALSE;
+        else if (z3u_story_jp[first].text != z3u_story_jp[i].text) same = FALSE;  /* shared offsets: equal text */
         for (int s = 0; fighters && s < 2; s++) {
             if (fighters[s] < 0 || fighters[s] >= 64 ||
                 !(z3u_story_jp[i].fighters >> fighters[s] & 1))
                 continue;
             if (pick < 0) pick = i;
-            else if (wcscmp(z3u_story_jp[pick].text, z3u_story_jp[i].text)) picked_same = FALSE;
+            else if (z3u_story_jp[pick].text != z3u_story_jp[i].text) picked_same = FALSE;
         }
     }
     /* The alternate copy has no English pair beside its buffer: the bytes
@@ -216,7 +226,9 @@ BOOL z3u_text_decode(int font, const char *raw, wchar_t *out, SIZE_T cap)
         if (raw[0] != '#' || sscanf(raw + 1, "%d", &idx) != 1 ||
             idx < 0 || idx >= Z3U_STORY_JP_COUNT || cap < 2)
             return FALSE;
-        lstrcpynW(out, z3u_story_jp[idx].text, (int)cap);
+        const wchar_t *t = z3u_story_jp_text(idx);
+        if (!t) return FALSE;
+        lstrcpynW(out, t, (int)cap);
         return out[0] != 0;
     }
     if ((font < 0 || font > 3) && font != Z3U_STYLE_MESSAGE) return FALSE;

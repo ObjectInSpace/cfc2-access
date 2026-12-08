@@ -37,7 +37,7 @@ New-Item -ItemType Directory -Force -Path "$root\build" | Out-Null
     "$root\src\gui_markup.c" "$root\src\prompt_id.c" `
     "$root\src\move_list.c" `
     "$root\src\cvs1_select.c" "$root\src\cfj_select.c" "$root\src\z3u_select.c" "$root\src\mjus_select.c" "$root\src\mjus_frame.c" "$root\src\stg2_select.c" "$root\src\stg2_frame.c" "$root\src\pws1_select.c" "$root\src\pws1_frame.c" "$root\src\pws2_select.c" "$root\src\pws2_frame.c" "$root\src\pws_select_decode.c" "$root\src\pickup_cues.c" "$root\src\pickup_speech.c" "$root\src\mjus_text.c" "$root\src\mjus_story.c" "$root\src\cvs1_frame.c" "$root\src\cvs1_text.c" "$root\src\cfj_frame.c" "$root\src\z3u_frame.c" "$root\src\cfj_text.c" "$root\src\game_text.c" "$root\src\z3u_text.c" "$root\src\cvs2_select.c" "$root\src\cvs2_frame.c" "$root\src\cvs2_story.c" "$root\src\cvs2_text.c" `
-    "$root\src\text_channel.c" "$root\src\text_capture.c" "$root\src\audio.c" `
+    "$root\src\text_channel.c" "$root\src\text_capture.c" "$root\src\audio.c" "$root\src\obscured.c" `
     "$root\src\selection_channel.c" "$root\src\game_selection.c" "$root\src\game_session.c" `
     "$root\src\match_audio.c" "$root\src\transition_channel.c" "$root\src\mod_text.c" `
     @minhookSrc `
@@ -57,6 +57,20 @@ $system = '^(kernel32|user32|winmm|psapi|advapi32|ole32|ntdll|api-ms-win-.*)\.dl
 $foreign = @($imports | Where-Object { $_ -notmatch $system })
 if ($foreign.Count) { throw "dinput8.dll imports non-system DLL(s): $($foreign -join ', ')" }
 Write-Host "Imports OK: $($imports -join ', ')"
+
+# Picture-transcribed story text ships obscured (src/obscured.h), never as
+# readable strings: refuse a DLL in which any of these lines can be found as
+# UTF-8 or UTF-16 -- e.g. a generator that went back to plain literals.
+$dllBytes = [IO.File]::ReadAllBytes("$root\build\dinput8.dll")
+$dllUtf8 = [Text.Encoding]::UTF8.GetString($dllBytes)
+$dllWide = [Text.Encoding]::Unicode.GetString($dllBytes) + [Text.Encoding]::Unicode.GetString($dllBytes, 1, $dllBytes.Length - 1)
+$plain = @('That is what I want to know',              # Project Justice, English
+           'international relationship policies',
+           ([string][char]0x79D8 + [char]0x5BC6 + [char]0x7D44 + [char]0x7E54))   # Alpha 3 Japanese
+foreach ($p in $plain) {
+    if ($dllUtf8.Contains($p) -or $dllWide.Contains($p)) { throw "dinput8.dll contains readable story text: '$p'" }
+}
+Write-Host "Story text obscured: OK"
 
 # ⛔ v0.5.0 was 900 KB, 546 KB of it zeros: each game text reader's buffers
 # sat inside a statically INITIALISED struct, and an initialised object is

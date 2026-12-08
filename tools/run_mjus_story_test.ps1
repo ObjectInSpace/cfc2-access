@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force -Path "$root\build\test" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'mjus_story_text.h is stale' }
 # Project Justice story dialogue: the on-screen line and its transcription.
 & $gcc -O2 -Wall -Wextra -Werror -o "$root\build\test\test_mjus_story.exe" `
-    "$root\tools\test_mjus_story.c" "$root\src\mjus_story.c" "$root\src\text_channel.c" `
+    "$root\tools\test_mjus_story.c" "$root\src\mjus_story.c" "$root\src\obscured.c" "$root\src\text_channel.c" `
     "$root\src\text_capture.c" "$root\src\memsafe.c" "$root\src\mod_text.c"
 if ($LASTEXITCODE -ne 0) { throw 'Project Justice story test build failed' }
 Push-Location $root
