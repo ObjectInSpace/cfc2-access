@@ -443,6 +443,14 @@ int main(void)
         check("game name in Japanese", "<ICON C_236>+<ICON C_LP>",
               "quarter circle forward plus \xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
 
+        /* ⭐ De-duplication keeps the PRINTED label. When the icon's name
+         * and the label differ only in case, the label is the one on screen
+         * and must be the one spoken (sabotage 1c). */
+        gm_icon_game_name_set("C_SP", "special move");
+        check("stutter keeps the printed label",
+              "<SIZE 58><ICON C_SP></SIZE>Special Move", "Special Move");
+        gm_icon_game_name_set("C_SP", "Special Move");
+
         /* A token outside the list cannot be set: it has the mod's word. */
         g_checked++;
         if (gm_icon_game_name_set("C_236", "x")) {
