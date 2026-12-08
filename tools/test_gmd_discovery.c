@@ -22,6 +22,7 @@ static SIZE_T test_query(LPCVOID p, PMEMORY_BASIC_INFORMATION m, SIZE_T n)
 #define GetSystemInfo test_system_info
 #define VirtualQuery test_query
 #define GMD_HINT_FILE ""   /* never read or write a hint file here */
+#define GMD_SCAN_SYNC      /* scan on the polling thread, under the old caps */
 #include "../src/gmd_find.c"
 #undef GetSystemInfo
 #undef VirtualQuery
@@ -49,7 +50,7 @@ static BOOL resolve(void)
     for (unsigned i = 0; i < 3000; ++i) {
         if (poll_ready()) return TRUE;
         /* Skip only the between-pass cooldown for these offline controls. */
-        g_discovery.retry_at = 0;
+        g_scan.retry_at = 0;
     }
     return FALSE;
 }
@@ -138,12 +139,12 @@ int main(void)
      * a later pass. A restart-at-zero-on-every-poll implementation starves. */
     gmd_text_invalidate();
     memset(table, 0, 0x200000);
-    for (unsigned i = 0; i < 1000 && !g_discovery.retry_at; ++i)
+    for (unsigned i = 0; i < 1000 && !g_scan.retry_at; ++i)
         CHECK(!poll_ready());
-    CHECK(g_discovery.retry_at != 0);
+    CHECK(g_scan.retry_at != 0);
     CHECK(!poll_ready() && queries == 0);
     plant(table);
-    g_discovery.retry_at = 0;
+    g_scan.retry_at = 0;
     CHECK(resolve());
 
     /* Long Spanish strings must be traversed in blocks, and the original
@@ -166,14 +167,14 @@ int main(void)
         CHECK(!poll_ready());
         g_discovery.candidate = NULL;
         g_discovery.remembered = (uintptr_t)table;
-        g_discovery.cursor = g_discovery.minimum;       /* the scan starts over */
-        g_discovery.scanned = 0;
+        g_scan.cursor = g_scan.minimum;       /* the scan starts over */
+        g_scan.scanned = 0;
         CHECK(!poll_ready());
         /* Taken on the FIRST poll, before any scan step; the remaining polls
          * are the language-offset walk (this fixture's English sits outside
          * the hint list; the live game's 0xD0000 is fourth in it). */
         CHECK(g_discovery.candidate == table && g_discovery.from_hint);
-        CHECK(g_discovery.scanned == 0 || g_discovery.cursor == g_discovery.minimum);
+        CHECK(g_scan.scanned == 0 || g_scan.cursor == g_scan.minimum);
         while (n < 400 && !poll_ready()) ++n;
         printf("remembered address resolved after %u more polls\n", n);
         CHECK(g_text_blob == table + 0x1b0000 && g_discovery.from_hint);
@@ -184,7 +185,7 @@ int main(void)
         g_discovery.candidate = NULL;
         g_discovery.remembered = (uintptr_t)(test_base + 0x1000);
         g_discovery.from_hint = FALSE;
-        g_discovery.cursor = g_discovery.minimum;
+        g_scan.cursor = g_scan.minimum;
         CHECK(resolve());
         CHECK(g_text_blob == table + 0x1b0000 && !g_discovery.from_hint);
         g_discovery.remembered = 0;

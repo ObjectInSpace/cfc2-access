@@ -1073,11 +1073,13 @@ static const char *gmd_expected_language(void)
     return code[0] ? code : NULL;
 }
 
-/* Worker-only discovery. The synchronous gmd_find above is retained for
+/* Incremental discovery. The synchronous gmd_find above is retained for
  * offline diagnostics; it must never be called by the output worker.
- * Per poll: at most 32 64-KB copies and eight address-space queries, or one
- * candidate/blob check. A 2-ms elapsed budget also yields between chunks
- * (not a hard real-time guarantee for an OS call).
+ * The worker's poll does at most one candidate/blob check; the address-space
+ * scan runs on its own thread (below). Under GMD_SCAN_SYNC the poll instead
+ * runs one scan slice: at most 32 64-KB copies and eight address-space
+ * queries within a 2-ms elapsed budget -- the history below is about those
+ * caps when the worker itself scanned.
  *
  * ⛔ The cap was 4 chunks (2026-10-08), well under what the 2-ms budget
  * allows: the main menu then spoke positions only, without names, for about
@@ -1087,19 +1089,35 @@ static const char *gmd_expected_language(void)
  * speech responsive. */
 #define DISCOVERY_CHUNKS 32
 #define DISCOVERY_QUERIES 8
+/* ⭐ THE SCAN HAS ITS OWN THREAD (2026-12-08). Under the worker's per-poll
+ * caps a full search took about 30 s: most of the 1.3 GB address space is
+ * thousands of small regions, so the eight-query cap, not the 2-ms budget,
+ * set the pace. Every first launch after install pays that (no remembered
+ * address yet; user: "Thirty seconds is pretty long"). The scan now runs
+ * uncapped on a below-normal-priority thread that owns `g_scan` alone and
+ * hands each verified candidate to the worker through `g_scan_found`; the
+ * worker keeps the label, language and offset checks. Invalidation bumps
+ * `g_scan_epoch` instead of clearing scan state another thread is using.
+ * GMD_SCAN_SYNC (offline tests) runs the same step on the polling thread
+ * under the old caps. */
 typedef struct {
-    BOOL initialized;
     uintptr_t cursor, limit, minimum, self_lo, self_hi;
     uintptr_t region, region_end, allocation;
     DWORD protection;
     region_hits hits;
+    ULONGLONG retry_at;
+    unsigned long long scanned;
+} scan_state;
+static scan_state g_scan;
+static BYTE *volatile g_scan_found;
+static volatile LONG g_scan_epoch;
+typedef struct {
+    BOOL initialized;
     BYTE *candidate;
     int hint;
     SIZE_T first_delta;
     char expected[8];
-    ULONGLONG retry_at;
-    ULONGLONG started;        /* diagnostics: time and bytes to resolution */
-    unsigned long long scanned;
+    ULONGLONG started;        /* diagnostics: time to resolution */
     uintptr_t remembered;     /* last resolved table address, from the hint file */
     BOOL from_hint;
 } text_discovery;
@@ -1120,10 +1138,10 @@ static BOOL discovery_label_valid(BYTE *base)
                                  label, sizeof(label));
 }
 
-static void discovery_clear_region(void)
+static void discovery_clear_region(scan_state *s)
 {
-    g_discovery.region = g_discovery.region_end = g_discovery.allocation = 0;
-    memset(&g_discovery.hits, 0, sizeof(g_discovery.hits));
+    s->region = s->region_end = s->allocation = 0;
+    memset(&s->hits, 0, sizeof(s->hits));
 }
 
 /* ⭐ REMEMBER WHERE THE TABLE WAS. A full scan takes ~30 s (1.3 GB), and the
@@ -1173,27 +1191,61 @@ static void hint_save(uintptr_t address)
     fclose(f);
 }
 
-static void discovery_init(void)
+/* Range and exclusions: computed once, before any scanner runs, and only
+ * read afterwards. */
+static void scan_range_init(void)
 {
+    static BOOL done;
     SYSTEM_INFO si;
     HMODULE self = NULL;
     MODULEINFO mi;
+    if (done) return;
     GetSystemInfo(&si);
-    g_discovery.minimum = (uintptr_t)si.lpMinimumApplicationAddress;
-    g_discovery.cursor = g_discovery.minimum;
-    g_discovery.limit = (uintptr_t)si.lpMaximumApplicationAddress;
+    g_scan.minimum = (uintptr_t)si.lpMinimumApplicationAddress;
+    g_scan.cursor = g_scan.minimum;
+    g_scan.limit = (uintptr_t)si.lpMaximumApplicationAddress;
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                           (LPCSTR)(void *)&g_gmd_probes, &self) &&
         GetModuleInformation(GetCurrentProcess(), self, &mi, sizeof(mi))) {
-        g_discovery.self_lo = (uintptr_t)mi.lpBaseOfDll;
-        g_discovery.self_hi = g_discovery.self_lo + mi.SizeOfImage;
+        g_scan.self_lo = (uintptr_t)mi.lpBaseOfDll;
+        g_scan.self_hi = g_scan.self_lo + mi.SizeOfImage;
     }
     filter_init();
     crc_init();
+    done = TRUE;
+}
+
+/* Start a pass from the bottom: called by whichever thread owns the scan. */
+static void scan_restart(scan_state *s)
+{
+    s->cursor = s->minimum;
+    s->retry_at = 0;
+    s->scanned = 0;
+    discovery_clear_region(s);
+}
+
+static void scan_thread_start(void);
+
+static void discovery_init(void)
+{
+    scan_range_init();
     g_discovery.started = GetTickCount64();
     g_discovery.remembered = hint_load();
     g_discovery.initialized = TRUE;
+    scan_thread_start();
+}
+
+/* Forget the current resolution attempt: the candidate, anything the scanner
+ * has published, and (through the epoch) the scanner's position. */
+static void discovery_reset(void)
+{
+    memset(&g_discovery, 0, sizeof(g_discovery));
+    InterlockedIncrement(&g_scan_epoch);
+    InterlockedExchangePointer((PVOID volatile *)&g_scan_found, NULL);
+#ifdef GMD_SCAN_SYNC
+    scan_restart(&g_scan);
+#endif
 }
 
 /* Copy into our own buffer only after a fresh VirtualQuery. No native
@@ -1206,10 +1258,14 @@ static BOOL discovery_copy(BYTE *dst, uintptr_t at, SIZE_T size)
     return !fault;
 }
 
-static void discovery_scan_step(void)
+/* One slice of the pass: at most `queries` region queries and `chunks_cap`
+ * 64-KB copies, and with `budgeted` at most about 2 ms. Returns a candidate
+ * that passed the structure and index-0 label checks, or NULL. Only one
+ * thread ever runs this (the scan thread, or the poller under GMD_SCAN_SYNC). */
+static BYTE *discovery_scan_step(scan_state *d, unsigned queries,
+                                 unsigned chunks_cap, BOOL budgeted)
 {
     static BYTE chunk[SCAN_CHUNK];
-    text_discovery *d = &g_discovery;
     LARGE_INTEGER started, now, frequency;
     QueryPerformanceFrequency(&frequency);
     QueryPerformanceCounter(&started);
@@ -1221,22 +1277,25 @@ static void discovery_scan_step(void)
     if (VirtualQuery((void *)stack_lo, &stack, sizeof(stack)))
         stack_lo = (uintptr_t)stack.AllocationBase;
 
-    for (unsigned q = 0; q < DISCOVERY_QUERIES && chunks < DISCOVERY_CHUNKS; ++q) {
+    for (unsigned q = 0; q < queries && chunks < chunks_cap; ++q) {
         QueryPerformanceCounter(&now);
-        if (q && now.QuadPart - started.QuadPart >= frequency.QuadPart / 500) return;
+        if (budgeted && q &&
+            now.QuadPart - started.QuadPart >= frequency.QuadPart / 500) return NULL;
         if (d->cursor >= d->limit) {
             d->cursor = d->minimum;
-            discovery_clear_region();
+            discovery_clear_region(d);
             d->retry_at = GetTickCount64() + 1000;
-            log_line("gmdtext: discovery pass ended without a resolved table; retry in 1 s");
-            return;
+            log_line("gmdtext: discovery pass ended without a resolved table "
+                     "(%llu MB scanned); retry in 1 s", d->scanned >> 20);
+            d->scanned = 0;
+            return NULL;
         }
         MEMORY_BASIC_INFORMATION m;
         if (!VirtualQuery((void *)d->cursor, &m, sizeof(m))) {
             uintptr_t advance = d->limit - d->cursor;
             if (advance > 0x10000) advance = 0x10000;
             d->cursor += advance;
-            discovery_clear_region();
+            discovery_clear_region(d);
             continue;
         }
         uintptr_t base = (uintptr_t)m.BaseAddress;
@@ -1252,7 +1311,7 @@ static void discovery_scan_step(void)
         if (!usable || (base < d->self_hi && end > d->self_lo) ||
             (base < stack_hi && end > stack_lo)) {
             d->cursor = end;
-            discovery_clear_region();
+            discovery_clear_region(d);
             continue;
         }
         /* VirtualQuery at an interior address describes the suffix starting
@@ -1260,7 +1319,7 @@ static void discovery_scan_step(void)
          * accumulated hits while this is still the same readable suffix. */
         if (!d->region || base < d->region || base > d->cursor || d->region_end != end ||
             d->allocation != (uintptr_t)m.AllocationBase || d->protection != m.Protect) {
-            discovery_clear_region();
+            discovery_clear_region(d);
             d->region = base;
             d->region_end = end;
             d->allocation = (uintptr_t)m.AllocationBase;
@@ -1284,18 +1343,64 @@ static void discovery_scan_step(void)
             d->cursor = end;
             if (d->hits.found >= 2)
                 check_geometry(&d->hits, &array, &stride, &agree, &pairs);
+            discovery_clear_region(d);
             if (array &&
                 classify(array, &pad) == GMD_FORM_LIVE_TABLE &&
-                discovery_label_valid(array)) {
-                d->candidate = array;
-                d->hint = 0;
-                d->first_delta = 0;
-                d->expected[0] = '\0';
-            }
-            discovery_clear_region();
-            return; /* candidate processing has its own subsequent poll */
+                discovery_label_valid(array))
+                return array;
+            return NULL; /* candidate processing has its own subsequent poll */
         }
     }
+    return NULL;
+}
+
+#ifndef GMD_SCAN_SYNC
+/* The scan thread. Idles (50-ms sleeps) while a table is resolved or a
+ * published candidate waits for the worker; restarts its pass whenever the
+ * epoch moves. Below-normal priority, so the game's threads always win. */
+static DWORD WINAPI scan_thread(LPVOID unused)
+{
+    LONG seen = g_scan_epoch - 1;
+    (void)unused;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    for (;;) {
+        LONG epoch = g_scan_epoch;
+        if (epoch != seen) { seen = epoch; scan_restart(&g_scan); }
+        if (*(BYTE *volatile *)&g_text_blob || g_scan_found ||
+            GetTickCount64() < g_scan.retry_at) {
+            Sleep(50);
+            continue;
+        }
+        BYTE *found = discovery_scan_step(&g_scan, 256, 64, FALSE);
+        if (found && g_scan_epoch == seen)
+            InterlockedExchangePointer((PVOID volatile *)&g_scan_found, found);
+    }
+    return 0;
+}
+#endif
+
+static void scan_thread_start(void)
+{
+#ifndef GMD_SCAN_SYNC
+    static BOOL started;
+    HANDLE h;
+    if (started) return;
+    started = TRUE;
+    h = CreateThread(NULL, 0, scan_thread, NULL, 0, NULL);
+    if (h) CloseHandle(h);
+    else log_line("gmdtext: ⚠ could not start the scan thread (%lu)", GetLastError());
+#endif
+}
+
+/* The poller's view of the scanner: a verified candidate or NULL. */
+static BYTE *scan_take(void)
+{
+#ifdef GMD_SCAN_SYNC
+    if (GetTickCount64() < g_scan.retry_at) return NULL;
+    return discovery_scan_step(&g_scan, DISCOVERY_QUERIES, DISCOVERY_CHUNKS, TRUE);
+#else
+    return InterlockedExchangePointer((PVOID volatile *)&g_scan_found, NULL);
+#endif
 }
 
 static const char *discovery_blob_language(BYTE *blob)
@@ -1326,8 +1431,14 @@ BOOL gmd_text_ready(void)
         d->first_delta = 0;
         d->expected[0] = '\0';
     }
-    if (GetTickCount64() < d->retry_at) return FALSE;
-    if (!d->candidate) { discovery_scan_step(); return FALSE; }
+    if (!d->candidate) {
+        if ((d->candidate = scan_take()) != NULL) {
+            d->hint = 0;
+            d->first_delta = 0;
+            d->expected[0] = '\0';
+        }
+        return FALSE; /* candidate processing has its own subsequent poll */
+    }
     if (!discovery_label_valid(d->candidate)) {
         d->candidate = NULL;
         return FALSE;
@@ -1366,7 +1477,7 @@ BOOL gmd_text_ready(void)
     log_line("gmdtext: blob resolved incrementally at delta 0x%llx, language %s, "
              "%.1f s after discovery began, %llu MB scanned%s",
              (unsigned long long)selected, gmd_text_language(),
-             (double)(GetTickCount64() - d->started) / 1000.0, d->scanned >> 20,
+             (double)(GetTickCount64() - d->started) / 1000.0, g_scan.scanned >> 20,
              d->from_hint ? ", found at the remembered address" : "");
     return TRUE;
 }
@@ -1411,7 +1522,7 @@ BOOL gmd_text_recheck_language(void)
     log_line("gmdtext: ⚠ LANGUAGE CHANGED -- the resolved blob is \"%s\" but "
              "%s now says \"%s\". Re-resolving.", have, g_lang_source, want);
 
-    memset(&g_discovery, 0, sizeof(g_discovery));
+    discovery_reset();
     /* Drop the resolution and let gmd_text_ready() redo the full per-language
      * search. ⚠ The index must go too: it maps indices into the OLD blob. */
     text_index_free();
@@ -1856,7 +1967,7 @@ const char *gmd_text_language(void)
 
 void gmd_text_invalidate(void)
 {
-    memset(&g_discovery, 0, sizeof(g_discovery));
+    discovery_reset();
     text_index_free();
     g_text_blob = NULL;
     g_text_count = 0;
