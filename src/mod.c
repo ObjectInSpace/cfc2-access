@@ -20,6 +20,7 @@
 #include "image.h"
 #include "gmd_find.h"     /* the message table, gmd_text_language()          */
 #include "prompt_id.h"    /* prompt texts, read from that table              */
+#include "icon_text.h"    /* icon names, read from that table                */
 #include "gui_text.h"
 #include "help_line.h"
 #include "menu_cursor.h"
@@ -357,8 +358,10 @@ static DWORD WINAPI worker(LPVOID param)
             /* The message table resolves incrementally (it is built during
              * load and moves between runs); until then rows speak position. */
             if (mc_ok) {
-                if (gmd_text_ready())
+                if (gmd_text_ready()) {
                     prompt_id_step();
+                    icon_text_step();
+                }
                 mc_poll_and_log();
             }
         }

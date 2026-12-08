@@ -24,6 +24,30 @@
 #include <windows.h>
 
 #include "../src/gui_markup.h"
+#include "../src/icon_text_table.h"
+
+/* The game's own English names for the tokens it names itself, as
+ * src/icon_text.c reads them from the English table (the generator prints
+ * each one). The shipping module has no English for these tokens. */
+static const char *const GAME_EN[][2] = {
+    { "C_LP", "Light Punch" }, { "C_MP", "Medium Punch" }, { "C_HP", "Heavy Punch" },
+    { "C_LK", "Light Kick" }, { "C_MK", "Medium Kick" }, { "C_HK", "Heavy Kick" },
+    { "C_P", "Punch" }, { "C_K", "Kick" }, { "CANCEL", "Cancel" }, { "DECIDE", "Confirm" },
+    { "C_START", "Start" }, { "BTN_START", "Start" }, { "C_SP", "Special Move" },
+    { "C_A", "Any Attack" }, { "C_A1", "Attack 1" }, { "C_A2", "Attack 2" },
+    { "C_B", "Boost" }, { "C_W", "Weapon" }, { "C_P2", "Punch" }, { "C_K2", "Kick" },
+    { "C_S2", "Special" }, { "C_P3", "Punch" }, { "C_K3", "Kick" }, { "C_J", "Jump" },
+    { "C_AT", "Attack" }, { "C_AC", "Action" }, { "C_J1", "Jump" }, { "C_M", "Side Step" },
+};
+
+static int plant_game_english(void)
+{
+    int n = 0;
+    gm_icon_game_names_clear();
+    for (size_t i = 0; i < sizeof GAME_EN / sizeof GAME_EN[0]; i++)
+        n += gm_icon_game_name_set(GAME_EN[i][0], GAME_EN[i][1]) ? 1 : 0;
+    return n;
+}
 
 static int g_failed;
 static int g_checked;
@@ -46,6 +70,15 @@ int main(void)
 {
     printf("gui_markup self-test\n");
     printf("--------------------\n");
+
+    /* Every game-named token must be planted, or a case below would pass on
+     * a token the list no longer covers. */
+    g_checked++;
+    if (plant_game_english() != ICON_TEXT_COUNT) {
+        printf("FAIL  planted %d game names, the table lists %d\n",
+               plant_game_english(), ICON_TEXT_COUNT);
+        g_failed++;
+    }
 
     /* --- The four REAL live captures, verbatim from the 21:19 run. --- */
     /* ⭐⭐ <FONT> appears here and NOWHERE in the offline corpus (0 of 58310
@@ -122,13 +155,13 @@ int main(void)
      * transcription of the glyph. */
     check("move list: Hadoken input",
           "<SIZE 58><ICON C_236></SIZE>+<SIZE 58><ICON C_P></SIZE>",
-          "quarter circle forward plus punch");
+          "quarter circle forward plus Punch");
     check("move list: Shoryuken input",
           "<SIZE 58><ICON C_623></SIZE>+<SIZE 58><ICON C_HP></SIZE>",
-          "dragon punch plus heavy punch");
+          "dragon punch plus Heavy Punch");
     check("move list: half circle",
           "<SIZE 58><ICON C_41236></SIZE>+<SIZE 58><ICON C_P></SIZE>",
-          "half circle forward plus punch");
+          "half circle forward plus Punch");
     /* ⚠ A charge move: the notation distinguishes holding from tapping, and a
      * player who cannot see the glyph has no other way to know. */
     /* ⚠ The "; " is the parser's normal icon/text separator, not a defect --
@@ -152,11 +185,11 @@ int main(void)
     check("move list: either-of between two icons",
           " Near Opponent<SIZE 58><ICON C_4></SIZE>/<SIZE 58><ICON C_6></SIZE>"
           "+<SIZE 58><ICON C_HK></SIZE>",
-          "Near Opponent back or forward plus heavy kick");
+          "Near Opponent back or forward plus Heavy Kick");
     check("move list: either-of between two attack icons",
           " During Cling to Mamahaha<SIZE 58><ICON C_LP></SIZE>/"
           "<SIZE 58><ICON C_HP></SIZE>",
-          "During Cling to Mamahaha light punch or heavy punch");
+          "During Cling to Mamahaha Light Punch or Heavy Punch");
     /* ⚠ PROSE, NOT NOTATION: a slash between two WORDS is ordinary UI text and
      * must stay silent. This is the case the over-broad version broke. */
     check("prose slash is NOT an operator",
@@ -169,7 +202,7 @@ int main(void)
     check("a condition's slash stays, its chord speaks",
           " At Height of Neutral/Forward Jump<SIZE 58><ICON C_3></SIZE>"
           "+<SIZE 58><ICON C_P></SIZE>",
-          "At Height of Neutral/Forward Jump down-forward plus punch");
+          "At Height of Neutral/Forward Jump down-forward plus Punch");
     /* ⚠ The condition with NO input at all -- the parenthetical must survive
      * intact and gain no operators. */
     check("condition with no input keeps its parenthetical",
@@ -390,6 +423,53 @@ int main(void)
         } else {
             printf("ok    clearing restores the generic reading\n");
         }
+    }
+
+    /* --- names the game supplies, and what happens without them ----------- */
+    {
+        char out[GM_OUT_MAX];
+
+        /* ⛔ NO ENGLISH FALLBACK: an unread game name is heard as the token,
+         * so the failure is reported instead of hidden. */
+        gm_icon_overrides_clear();
+        gm_icon_game_names_clear();
+        check("unread game name is heard", "<ICON C_LP>+<ICON DECIDE>",
+              "[C_LP] plus [DECIDE]");
+        /* A token the game does not name keeps the mod's word. */
+        check("mod-named token unaffected", "<ICON C_236>", "quarter circle forward");
+
+        /* The game's word in its own language. */
+        gm_icon_game_name_set("C_LP", "\xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
+        check("game name in Japanese", "<ICON C_236>+<ICON C_LP>",
+              "quarter circle forward plus \xe5\xbc\xb1\xe3\x83\x91\xe3\x83\xb3\xe3\x83\x81");
+
+        /* A token outside the list cannot be set: it has the mod's word. */
+        g_checked++;
+        if (gm_icon_game_name_set("C_236", "x")) {
+            printf("FAIL  a token the game does not name was accepted\n");
+            g_failed++;
+        } else {
+            printf("ok    only listed tokens take a game name\n");
+        }
+
+        /* ⛔ The legend learner took only ASCII-letter names, so every
+         * Japanese, Korean, Chinese, Russian and Arabic legend was refused.
+         * HELP_MOVES_CYBOTS in Japanese, abbreviated to two entries. */
+        gm_icon_overrides_clear();
+        {
+            int took = gm_icon_learn_legend(
+                "<SIZE 58><ICON C_A></SIZE>\xe3\x81\x84\xe3\x81\x9a\xe3\x82\x8c"
+                "<SIZE 58><ICON C_B></SIZE>\xe3\x83\x96\xe3\x83\xbc\xe3\x82\xb9\xe3\x83\x88");
+            gm_speak("<ICON C_B>", out, sizeof(out));
+            g_checked++;
+            if (took != 2 || strcmp(out, "\xe3\x83\x96\xe3\x83\xbc\xe3\x82\xb9\xe3\x83\x88") != 0) {
+                printf("FAIL  Japanese legend: took=%d got \"%s\"\n", took, out);
+                g_failed++;
+            } else {
+                printf("ok    a Japanese legend is learned\n");
+            }
+        }
+        gm_icon_overrides_clear();
     }
 
     printf("\n%d checked, %d failed\n", g_checked, g_failed);

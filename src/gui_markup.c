@@ -1,6 +1,7 @@
 /* Markup -> speech for the shell's live GUI text. See gui_markup.h. */
 
 #include "gui_markup.h"
+#include "icon_text_table.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -34,10 +35,8 @@ static const struct icon_row ICONS[] = {
     { "BTN_RB", "RB" },
     { "BTN_RT", "RT" },
     { "BTN_SELECT", "Select" },
-    { "BTN_START", "Start" },
     { "BTN_X", "X" },
     { "BTN_Y", "Y" },
-    { "CANCEL", "Cancel" },
     { "CFG_A", "A" },
     { "CFG_B", "B" },
     { "CFG_L", "L" },
@@ -106,33 +105,7 @@ static const struct icon_row ICONS[] = {
      * execute a described sweep; a wrong nickname sends them to training mode. */
     { "C_2141236", "down, back, down, forward" },
     { "C_2363214", "quarter circle forward then half circle back" },
-    { "C_A", "Any Attack" },
-    { "C_A1", "Attack 1" },
-    { "C_A2", "Attack 2" },
-    { "C_AC", "Action" },
-    { "C_AT", "Attack" },
-    { "C_B", "Boost" },
     { "C_EX", "super" },
-    { "C_HK", "heavy kick" },
-    { "C_HP", "heavy punch" },
-    { "C_J", "Jump" },
-    { "C_J1", "Jump" },
-    { "C_K", "kick" },
-    { "C_K2", "Kick" },
-    { "C_K3", "Kick" },
-    { "C_LK", "light kick" },
-    { "C_LP", "light punch" },
-    { "C_M", "Side Step" },
-    { "C_MK", "medium kick" },
-    { "C_MP", "medium punch" },
-    { "C_P", "punch" },
-    { "C_P2", "Punch" },
-    { "C_P3", "Punch" },
-    { "C_S2", "Special" },
-    { "C_SP", "special move" },
-    { "C_START", "Start" },
-    { "C_W", "Weapon" },
-    { "DECIDE", "Confirm" },
     { "D_KEY", "d-pad" },
     { "JCN_A", "A" },
     { "JCN_B", "B" },
@@ -193,7 +166,7 @@ static const struct icon_row ICONS[] = {
  * the previous game would be exactly the bug being fixed, one game late. */
 #define GM_OVERRIDE_MAX 16
 #define GM_OVERRIDE_TOK 16
-#define GM_OVERRIDE_SAY 40
+#define GM_OVERRIDE_SAY 64   /* UTF-8: a Japanese or Russian name is 2-3 bytes a character */
 
 static struct {
     char token[GM_OVERRIDE_TOK];
@@ -227,6 +200,39 @@ BOOL gm_icon_override_add(const char *token, const char *say)
 }
 
 int gm_icon_override_count(void) { return g_override_n; }
+
+/* ⭐⭐ ICONS THE GAME NAMES ITSELF (2026-12-08). For the tokens listed in
+ * icon_text_table.h the game has its own word in all 14 languages, and
+ * src/icon_text.c reads it from the live message table into this store.
+ *
+ * ⛔ NO ENGLISH FALLBACK, by the user's decision: a token whose game word could
+ * not be read is spoken as [TOKEN], the same visible bug report as an unknown
+ * token, so a failure is heard and fixed rather than hidden behind English in
+ * a French session. These tokens therefore have no row in ICONS above. */
+static char g_game_say[ICON_TEXT_COUNT][64];
+
+static int game_named_row(const char *token)
+{
+    for (int i = 0; i < ICON_TEXT_COUNT; i++)
+        if (strcmp(ICON_TEXT_ROWS[i].token, token) == 0)
+            return i;
+    return -1;
+}
+
+void gm_icon_game_names_clear(void)
+{
+    for (int i = 0; i < ICON_TEXT_COUNT; i++)
+        g_game_say[i][0] = '\0';
+}
+
+BOOL gm_icon_game_name_set(const char *token, const char *say)
+{
+    int row;
+    if (!token || !say || !*say || (row = game_named_row(token)) < 0)
+        return FALSE;
+    lstrcpynA(g_game_say[row], say, (int)sizeof(g_game_say[row]));
+    return TRUE;
+}
 
 /* ⭐⭐ Read a legend string into the override table.
  *
@@ -287,9 +293,14 @@ int gm_icon_learn_legend(const char *s)
                 start++;
             /* ⚠ A name must be WORDS. "+" and "/" join moves together
              * ("<ICON C_236>+<ICON C_A>"), and accepting those would record
-             * "+" as a token's name. */
-            if (!*start || !((*start >= 'A' && *start <= 'Z') ||
-                             (*start >= 'a' && *start <= 'z')))
+             * "+" as a token's name.
+             *
+             * ⛔ "Words" is not "ASCII letters": the legend is in the game's
+             * language, so タメ, Любую атаку and 아무 어택 are names too. Only
+             * an ASCII non-letter (punctuation, digit) is refused. */
+            if (!*start || ((unsigned char)*start < 0x80 &&
+                            !((*start >= 'A' && *start <= 'Z') ||
+                              (*start >= 'a' && *start <= 'z'))))
                 continue;
             found++;
             if (pass == 1 && gm_icon_override_add(tok, start))
@@ -312,6 +323,13 @@ const char *gm_icon(const char *token, char *tmp, SIZE_T tmpsz)
     for (int i = 0; i < g_override_n; i++) {
         if (strcmp(g_override[i].token, token) == 0)
             return g_override[i].say;
+    }
+
+    /* A game-named token is the game's word or nothing: never English. */
+    {
+        int row = game_named_row(token);
+        if (row >= 0)
+            return g_game_say[row][0] ? g_game_say[row] : NULL;
     }
 
     for (SIZE_T i = 0; i < ICON_COUNT; i++) {

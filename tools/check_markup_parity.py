@@ -52,6 +52,12 @@ int main(void)
     while (fgets(line, sizeof(line), stdin)) {
         size_t n = strlen(line);
         while (n && (line[n-1] == '\n' || line[n-1] == '\r')) line[--n] = 0;
+        /* "\x01TOKEN\tname": plant a game name, as src/icon_text.c would. */
+        if (line[0] == 1) {
+            char *tab = strchr(line, '\t');
+            if (tab) { *tab = 0; gm_icon_game_name_set(line + 1, tab + 1); }
+            continue;
+        }
         char out[GM_OUT_MAX];
         gm_speak(line, out, sizeof(out));
         printf("%s\n", out);
@@ -69,6 +75,18 @@ def main():
         strings = json.load(f)
 
     tr = Translator(load_legends(strings), load_legends_per_game(strings))
+
+    # ⭐ Tokens the game names itself have no English in the C module: it reads
+    # the game's word (src/icon_text.c). Give both sides the English game
+    # words, taken by the same rule from the English corpus.
+    from gen_icon_text import SOURCES, extract
+    plant = []
+    for token, label, mode in SOURCES:
+        name = extract(strings[label], token, mode)
+        if not name:
+            sys.exit("%s: no English game name in %s" % (token, label))
+        tr.icons[token] = name
+        plant.append("\x01%s\t%s" % (token, name))
 
     # Every corpus string that carries markup, plus the live captures.
     # ⚠ Multi-line strings are skipped: the driver is line-based, and a
@@ -130,12 +148,12 @@ def main():
     try:
         r = subprocess.run(
             [GCC, "-O2", "-w", "-o", drv_exe, drv_c,
-             os.path.join(ROOT, "src", "gui_markup.c")],
+             os.path.join(ROOT, "src", "gui_markup.c"), "-I", os.path.join(ROOT, "src")],
             capture_output=True, text=True)
         if r.returncode != 0:
             sys.exit("driver build failed:\n" + r.stderr)
 
-        payload = "\n".join(inputs) + "\n"
+        payload = "\n".join(plant + inputs) + "\n"
         r = subprocess.run([drv_exe], input=payload,
                            capture_output=True, text=True)
         if r.returncode != 0:

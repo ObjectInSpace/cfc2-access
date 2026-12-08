@@ -96,6 +96,14 @@ void gm_icon_overrides_clear(void);
 BOOL gm_icon_override_add(const char *token, const char *say);
 int  gm_icon_override_count(void);
 
+/* ⭐ ICONS THE GAME NAMES ITSELF: the tokens in icon_text_table.h are spoken
+ * only as the game's own word, which src/icon_text.c reads from the live
+ * message table and sets here. ⛔ There is no English fallback: until a name
+ * is set, gm_icon() returns NULL and gm_speak() says [TOKEN], so a failed read
+ * is heard. Worker thread only, like the rest of this module's callers. */
+void gm_icon_game_names_clear(void);
+BOOL gm_icon_game_name_set(const char *token, const char *say);
+
 /* Parse one legend string; returns how many names it defined, 0 if the string
  * is not a legend. ⚠ Requires TWO OR MORE definitions: "<ICON C_S2> and" is an
  * ordinary move row, and letting one of those redefine a token would be the
