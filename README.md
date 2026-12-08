@@ -33,8 +33,8 @@ Project Justice, Plasma Sword, Power Stone and Power Stone 2.
   seconds instead of about 30; later launches in about a second and a half.
 - A smaller, leaner mod: story text transcribed from pictures is stored
   compressed, and development logging is removed.
-- CFC2 Access is now a paid mod under an end user licence agreement (see
-  Licence).
+- CFC2 Access is free and open source, under the GNU General Public
+  License, version 3 (see Licence).
 
 ## Install
 
@@ -195,12 +195,12 @@ Both are spoken and saved to `cfc2_audio.ini`.
 
 ## Licence
 
-CFC2 Access is proprietary software. Your use of it is governed by the end
-user licence agreement in `LICENSE.txt`: it is licensed for your own use
-only, and may not be shared, uploaded, resold or modified. It comes with no
-warranty. The bundled Prism speech library and the code built into the mod
-are under their own licences, listed with their authors in
-`THIRD_PARTY_NOTICES.md`.
+CFC2 Access is free software under the GNU General Public License, version 3
+(`LICENSE.txt`). You may use, share and change it; if you share a changed
+version, you must share its source under the same licence. It comes with no
+warranty. The source code is at <https://github.com/ObjectInSpace/cfc2-access>.
+The bundled Prism speech library and the code built into the mod are under
+their own licences, listed with their authors in `THIRD_PARTY_NOTICES.md`.
 
 This is an unofficial fan mod. It is not made, endorsed or supported by
 Capcom.

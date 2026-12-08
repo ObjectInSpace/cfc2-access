@@ -2,12 +2,16 @@
 
 ## CFC2 Access
 
-Copyright (C) 2026 ObjectInSpace. All rights reserved.
+Copyright (C) 2026 ObjectInSpace.
 
-The mod, `dinput8.dll`, is proprietary software, licensed to you under the
-end user licence agreement in `LICENSE.txt`. The components below are not
-covered by that agreement; each remains under its own licence, which governs
-it.
+CFC2 Access is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License, version 3, as published by the
+Free Software Foundation (`LICENSE.txt`). It is distributed WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR
+A PARTICULAR PURPOSE. Its complete source code is at
+<https://github.com/ObjectInSpace/cfc2-access>; `VERSION.txt` names the
+commit a release was built from. The components below remain under their own
+licences, which govern them.
 
 This is an unofficial fan accessibility mod. It is not made, endorsed or
 supported by Capcom. Capcom Fighting Collection 2 and its games are Capcom's

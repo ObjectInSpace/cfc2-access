@@ -616,13 +616,11 @@ physical four-pack the user can reach by feel mid-match.
 - Licence (user, 2026-12-08): CFC2 Access is free, and the repository
   ObjectInSpace/cfc2-access is public, history included (it was a paid
   Patreon mod from 2026-12-07; the user dropped that over Capcom's EULA).
-  ⚠ `LICENSE`, README and THIRD_PARTY_NOTICES.md still carry the paid-mod
-  wording until the user picks a licence; the 1.1 zip built on 2026-12-08
-  has that wording too.
-  `LICENSE` is its end user licence agreement; `THIRD_PARTY_NOTICES.md` and
+  Licensed GPL-3.0 (user, 2026-12-08: "GPLv3"; version 3 only, not "or
+  later"). `LICENSE` is the GPL text; `THIRD_PARTY_NOTICES.md` and
   `licenses/` carry the attributions, and the package ships them with
   Prism's own notice and licences. Keep Prism (MPL-2.0) an unmodified,
-  separate DLL, and do not add GPL or LGPL code to `dinput8.dll`. README.md is the player-facing
+  separate DLL. Anything linked into `dinput8.dll` must be GPL-3.0-compatible. README.md is the player-facing
   readme in the zip.
 
 - Log: **`CFC2Access.log`** in the game dir — truncated each run, so it always
